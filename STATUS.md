@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 13:43:43 UTC · KLAAR · Publicatie op GitHub
+
+- **Door** Codex op `main`
+- **Doel en stand** AutoPilot 0.4.0 staat op TimonNL2/AutoPilot. De broncode, de JAR, de spelproeven en de werkwijze voor Claude en Codex zijn gepubliceerd. De mod zelf is ongewijzigd.
+- **Bestanden** Alleen deze voortgangsnotitie
+- **Controle** Alle 54 bestanden van commit d19249d op main komen overeen met de lokaal geteste kopie. Ook de JAR is teruggelezen en byte voor byte vergeleken. De herbouw met JDK 25 slaagde met 163 controles.
+- **Volgende stap** Er is geen actieve ontwikkeltaak. Wacht op de volgende opdracht. Begin die met een START-bericht in STATUS.md en publiceer daarna per stap de gewijzigde code en de voortgang samen.
+
 ## 2026-12-20 13:24:08 UTC · OVERDRACHT · Publicatie op GitHub
 
 - **Door** Codex op `main`
