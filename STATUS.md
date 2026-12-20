@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 14:50:00 UTC · BEZIG · Laag voor laag graven
+
+- **Door** Claude op `laag-voor-laag`
+- **Doel en stand** Testversie 0.4.3 na Timons video van handmatig graven: in de laag staan en achter het front aan lopen. Relocate geeft bij vliegen een sterke voorkeur aan een plek in het vrijgemaakte deel van de laag (voeten op laaghoogte, op de volgende laag). Descend werkt nu bij elk vliegend graafwerk, niet alleen bij een dichte laag. Geen tussentijdse tochten meer om drops op te halen; die worden onderweg opgepakt en wat overblijft één keer aan het eind van elke laag.
+- **Bestanden** `Work.java`, versienummers, `downloads/0.4.3/`
+- **Controle** `java Build.java` met JDK 25.0.5: 169 controles geslaagd. Nog niet in het spel gezien.
+- **Volgende stap** Timon test 0.4.3 met vliegen aan (V) en meldt of de bot in de laag blijft staan en drops onderweg oppakt.
+
 ## 2026-12-20 14:35:00 UTC · BEZIG · Laag voor laag graven
 
 - **Door** Claude op `laag-voor-laag`

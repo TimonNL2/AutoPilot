@@ -41,7 +41,7 @@ final class Work {
     private BlockPos workStart, pickupPos;
     private Strip strip;
     private final Deque<BlockPos> steps=new ArrayDeque<>();
-    private boolean sweeping;
+    private boolean sweeping, layerSwept;
     private int sinceBreak;
     String depotReport(){return depot==null?"":depot.result();}
     boolean partial(){return depot!=null && depot.partial();}
@@ -231,6 +231,7 @@ final class Work {
                 if(mc.level.hasChunkAt(tmp) && matches(tmp) && !skipped.contains(tmp)) targets.add(tmp.immutable());
             }
             if(!targets.isEmpty()) {
+                layerSwept=false;
                 strip=Strip.near(survey.x,survey.z,survey.width,survey.depth,mc.player.getBlockX(),mc.player.getBlockZ());
                 sweeping=stations.fly && targets.size()>=4 && targets.size()*3>=survey.width*survey.depth;
                 steps.clear();
@@ -339,8 +340,12 @@ final class Work {
                 for(var q:cluster){
                     if(!cell.below().equals(q) && line(eye,Vec3.atCenterOf(q),q,null)!=null)reach++;
                 }
+                boolean floor=state(cell.below()).isCollisionShapeFullBlock(mc.level,cell.below());
+                // Like a player: stand in the cleared part of the layer, on
+                // the next layer, with the blocks to mine at body height. The
+                // drops then land at the feet and are picked up while walking.
                 double score=Math.sqrt(cell.distSqr(start))-.38*reach
-                    -(state(cell.below()).isCollisionShapeFullBlock(mc.level,cell.below())?1.35:0);
+                    -(floor?1.35:0)-(floor && cell.getY()==layer?4:0);
                 if(score<min){min=score;best=cell;}
             }
             beginWalk(List.of(best));
@@ -538,7 +543,7 @@ final class Work {
         if(!flight.stride(steps.peekFirst()))steps.clear();
     }
     private boolean descend(){
-        if(!stations.fly || !sweeping || previousBlock==null || previousBlock.getY()!=layer ||
+        if(!stations.fly || previousBlock==null || previousBlock.getY()!=layer ||
                 mc.player.getY()<layer+.8 || mc.player.getY()>layer+1.6 ||
                 mc.player.blockPosition().distSqr(previousBlock)>10 || !flight.floorAt(previousBlock)
                 || visited.contains(previousBlock))return false;
@@ -654,10 +659,17 @@ final class Work {
             stopDigging();completedBlock();
         }
         if(mining && current==null) {
+            // Drops are collected by walking behind the front. Fetch what is
+            // left only once, when the layer is done, then go down.
+            if(targets.isEmpty() && layer>=survey.bottom && !layerSwept){
+                if(++settle<9){info="Drops laten landen";return false;}
+                if(pickup())return false;
+                layerSwept=true;settle=0;
+            }
             if(nextLayer())return false;
             if(!targets.isEmpty() && supplies.needStorage(false)) return false;
             if(!targets.isEmpty() && descend())return false;
-            if(targets.isEmpty() || done-pickups>=(sweeping?64:28) && targets.size()>6) {
+            if(targets.isEmpty() || done-pickups>=512 && targets.size()>6) {
                 if(++settle<9){info="Drops laten landen";return false;}
                 if(pickup())return false;
                 pickups=done;
