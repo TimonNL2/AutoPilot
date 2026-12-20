@@ -54,13 +54,14 @@ final class Supplies {
         }
         return false;
     }
-    private boolean swapped;
+    private boolean swapped, anyDrop;
     private Item tool;
     private AbstractContainerMenu opened;
     private Stations.Chest destination;
     String info="";
     Supplies(Minecraft mc, Stations stations, Consumer<String> log, Job job) {
         this.mc=mc; this.stations=stations; this.log=log;
+        anyDrop=job.block().equals("all");
         if(job.block().equals("terrain")) drops.addAll(Job.TERRAIN);
         else drops.add(job.block());
         drops.addAll(List.of("cobblestone","cobbled_deepslate","dirt","flint","clay_ball","raw_copper","raw_iron",
@@ -73,7 +74,7 @@ final class Supplies {
     private boolean plain(ItemStack s) {
         if(s.isEmpty() || s.isDamageableItem() || !s.getComponentsPatch().isEmpty()) return false;
         var id=BuiltInRegistries.ITEM.getKey(s.getItem());
-        return id.getNamespace().equals("minecraft") && drops.contains(id.getPath());
+        return id.getNamespace().equals("minecraft") && (anyDrop || drops.contains(id.getPath()));
     }
     boolean isDrop(ItemStack s){return plain(s);}
     private Map<Item,Integer> totals() {
@@ -149,7 +150,7 @@ final class Supplies {
         int slot=menu.findSlot(inv(),from).orElseThrow(()->new IllegalStateException("Inventoryslot ontbreekt."));
         mc.gameMode.handleContainerInput(menu.containerId,slot,key,ContainerInput.SWAP,mc.player);
     }
-    private int toHotbar(int slot){
+    int toHotbar(int slot){
         if(slot<9) return slot;
         int target=inv().getSelectedSlot();
         for(int i=0;i<9;i++) if(item(i).isEmpty()){target=i;break;}

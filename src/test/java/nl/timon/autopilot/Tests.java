@@ -150,6 +150,11 @@ public class Tests {
         o.addProperty("y",319);ok(Job.parse(o,-64,319).type()==Job.Kind.WALK);
         o.addProperty("x",29999985);reject(o);
         o.addProperty("type","EXEC");reject(o);
+        // Every block can be mined with "all"; building with it is refused.
+        o.addProperty("type","MINE");o.addProperty("block","all");o.addProperty("x",0);o.addProperty("y",0);o.addProperty("z",0);
+        o.addProperty("x2",3);o.addProperty("y2",3);o.addProperty("z2",3);
+        ok(Job.parse(o,-64,319).block().equals("all") && Job.parse(o,-64,319).title().contains("alle blokken"));
+        o.addProperty("type","BUILD");reject(o);
     }
     static void plans(){
         var logs=new Stock(0,0,0,4,0,7);
@@ -193,10 +198,10 @@ public class Tests {
         ok(st.find(chest.dim(),b).source() && !st.chests.contains(chest));
         var file=java.nio.file.Files.createTempFile("ap-test",".json");
         try{
-            st.fly=true;st.cruise=3;st.reconnect=false;Profile.save(file,st);
+            st.fly=true;st.cruise=3;st.reconnect=false;st.blacklist.add("glowstone");Profile.save(file,st);
             var copy=Profile.read(file);
             ok(!copy.fly && copy.flySpeed==2 && copy.find(chest.dim(),a).source());
-            ok(copy.cruise==3 && !copy.reconnect);
+            ok(copy.cruise==3 && !copy.reconnect && copy.blacklist.equals(java.util.List.of("glowstone")));
             copy.remove(src);ok(copy.find(chest.dim(),a)==null && copy.find(chest.dim(),b)==null);
             java.nio.file.Files.writeString(file,"{\"chests\":[{\"dim\":\"minecraft:overworld\",\"stand\":{\"x\":1},\"box\":{\"x\":2},\"type\":\"minecraft:chest\"}],\"portals\":{}}");
             ok(!Profile.read(file).chests.getFirst().source());

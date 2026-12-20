@@ -7,6 +7,7 @@ import net.minecraft.world.InteractionHand;
 import net.minecraft.world.item.*;
 import net.minecraft.world.item.context.BlockPlaceContext;
 import net.minecraft.world.level.ClipContext;
+import net.minecraft.tags.FluidTags;
 import net.minecraft.world.level.block.*;
 import net.minecraft.world.level.block.state.BlockState;
 import net.minecraft.world.phys.*;
@@ -95,9 +96,22 @@ final class Work {
     static String id(BlockState s) { return BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString(); }
     private BlockState state(BlockPos p) { return mc.level.getBlockState(p); }
     private boolean matches(BlockPos p) {
-        String kind=id(state(p));
-        return job.block().equals("terrain") ? kind.startsWith("minecraft:") && Job.TERRAIN.contains(kind.substring(10))
-            : kind.equals("minecraft:"+job.block());
+        if(!mining) return id(state(p)).equals("minecraft:"+job.block());
+        return minable(job,stations,state(p));
+    }
+    /** What a mining job takes: the chosen kind, or every block in "all",
+     *  never a blacklisted one. Blocks with contents and unbreakable blocks
+     *  are always left alone. */
+    static boolean minable(Job job,Stations stations,BlockState s){
+        String kind=id(s);
+        if(!kind.startsWith("minecraft:"))return false;
+        String key=kind.substring(10);
+        if(stations.blacklist.contains(key))return false;
+        return switch(job.block()){
+            case "all" -> !s.isAir() && s.getFluidState().isEmpty() && !s.hasBlockEntity() && s.getBlock().defaultDestroyTime()>=0;
+            case "terrain" -> Job.TERRAIN.contains(key);
+            default -> key.equals(job.block());
+        };
     }
     private static void check(boolean ok, String error) {
         if(!ok) throw new IllegalStateException(error);
@@ -128,7 +142,7 @@ final class Work {
             stopDigging();
             if((building || mining || storage) && mc.player!=null) mc.player.getInventory().setSelectedSlot(initialSlot);
             if(sequence<0) current=null;
-            cooldown=0; visited.clear();
+            cooldown=0; visited.clear(); fill=null;
         }
     }
     // Only logical task state survives a broken connection. Drop packet
@@ -143,7 +157,7 @@ final class Work {
         sequence=-1;acknowledged=digging=collecting=false;
         current=workStart=lastFeet=pickupPos=null;
         ackTicks=hold=cooldown=settle=pickupWait=layerWait=0;
-        lost.clear();visited.clear();
+        lost.clear();visited.clear();fill=null;
         verifyLayer=scanned;
         if(!inPortal() && exit==null && job.type()!=Job.Kind.WALK && job.type()!=Job.Kind.WAIT)
             returnPoint=feet.immutable();
@@ -370,7 +384,15 @@ final class Work {
             for(var p:front) {
                 if(!mc.level.hasChunkAt(p)) continue;
                 if(!matches(p)){skip(p,"al veranderd");return;}
-                if(!safeToRemoveExceptFeet(p)){skip(p,"onveilig");return;}
+                if(!safeToRemoveExceptFeet(p)){
+                    // Water or lava next to the block: cover it with a block
+                    // from the inventory first, then mine.
+                    for(Direction d:Direction.values()){
+                        var n=p.relative(d);
+                        if(mc.level.hasChunkAt(n) && fillable(n) && !unfilled.contains(n)){fluids.add(n.immutable());return;}
+                    }
+                    skip(p,"onveilig");return;
+                }
                 if(available(p) && findHit(eye,p)!=null) {current=p; hold=0; return;}
             }
             workStart=front.getFirst();
@@ -532,6 +554,123 @@ final class Work {
             sequence=counter(); acknowledged=false; ackTicks=0; digging=false;
         }
     }
+    // ---- Covering liquids -------------------------------------------------
+    // Water can form new sources, so all water in the layer is replaced by a
+    // block before mining starts. Lava (and water) next to a block that must
+    // go is covered on demand.
+    private final Set<BlockPos> fluids=new LinkedHashSet<>(), unfilled=new HashSet<>();
+    private final Map<BlockPos,Integer> fillTries=new HashMap<>();
+    private BlockPos fill;
+    private int fillTicks;
+    private boolean fillable(BlockPos q){
+        var s=state(q);
+        return s.getBlock() instanceof LiquidBlock && !s.getFluidState().isEmpty();
+    }
+    private boolean inArea(BlockPos q){
+        return q.getX()>=survey.x && q.getX()<survey.x+survey.width && q.getZ()>=survey.z && q.getZ()<survey.z+survey.depth;
+    }
+    private BlockPos nextFluid(){
+        fluids.removeIf(q->!mc.level.hasChunkAt(q) || !fillable(q) || unfilled.contains(q));
+        var box=mc.player.getBoundingBox();
+        for(var q:fluids) if(!box.intersects(new AABB(q))) return q;
+        var first=new BlockPos(survey.x,layer,survey.z);
+        BlockPos best=null;double near=Double.MAX_VALUE;
+        for(var b:BlockPos.betweenClosed(first,first.offset(survey.width-1,0,survey.depth-1))){
+            if(!mc.level.hasChunkAt(b) || unfilled.contains(b) || !state(b).getFluidState().is(FluidTags.WATER) || !fillable(b)
+                || box.intersects(new AABB(b)))continue;
+            double d=b.distSqr(mc.player.blockPosition());
+            if(d<near){near=d;best=b.immutable();}
+        }
+        return best;
+    }
+    private static boolean support(String key){
+        return Job.TERRAIN.contains(key) || Job.MATERIALS.contains(key) || key.endsWith("_planks") || key.equals("bedrock")
+            || key.equals("nether_bricks") || key.equals("cobblestone") || key.equals("cobbled_deepslate");
+    }
+    private BlockHitResult fillHit(Vec3 eye,BlockPos q){
+        for(Direction d:Direction.values()){
+            BlockPos on=q.relative(d);var s=state(on);
+            // Only plain blocks: clicking a door, chest or lever would use it.
+            if(!s.isCollisionShapeFullBlock(mc.level,on) || !s.getFluidState().isEmpty() || s.hasBlockEntity()
+                || !support(id(s).replace("minecraft:","")))continue;
+            Vec3 end=Vec3.atCenterOf(q).add(d.getStepX()*.51,d.getStepY()*.51,d.getStepZ()*.51);
+            if(eye.distanceTo(end)>mc.player.blockInteractionRange()-.06)continue;
+            var hit=mc.level.clip(new ClipContext(eye,end,ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,mc.player));
+            if(hit.getType()==HitResult.Type.BLOCK && hit.getBlockPos().equals(on) && hit.getDirection()==d.getOpposite())return hit;
+        }
+        return null;
+    }
+    /** A hotbar slot with a plain filler block, or -1. Prefers mined material. */
+    private int filler(){
+        var inv=mc.player.getInventory();int best=-1,score=0;
+        for(int i=0;i<36;i++){
+            var st=inv.getItem(i);
+            if(st.isEmpty() || !(st.getItem() instanceof BlockItem item) || !st.getComponentsPatch().isEmpty())continue;
+            var b=item.getBlock();var ds=b.defaultBlockState();
+            if(b instanceof FallingBlock || ds.hasBlockEntity() || !ds.isCollisionShapeFullBlock(mc.level,BlockPos.ZERO))continue;
+            if(!support(id(ds).replace("minecraft:","")))continue;
+            int sc=(supplies.isDrop(st)?4:2)+(i<9?1:0);
+            if(sc>score){score=sc;best=i;}
+        }
+        return best<0?-1:supplies.toHotbar(best);
+    }
+    private void giveUp(BlockPos q,String why){
+        unfilled.add(q);fluids.remove(q);fill=null;
+        if(unfilled.size()<=6)log.accept("Vloeistof niet afgedekt • "+q.toShortString()+" • "+why);
+    }
+    private boolean fillTick(){
+        if(fill!=null){
+            if(!mc.level.hasChunkAt(fill) || state(fill).getFluidState().isEmpty()){
+                var q=fill;fill=null;fluids.remove(q);
+                if(inArea(q) && q.getY()==layer && matches(q) && !skipped.contains(q)){targets.add(q.immutable());total++;}
+                return true;
+            }
+            if(++fillTicks<8)return true;
+            if(fillTicks>40){giveUp(fill,"plaatsing niet bevestigd");return true;}
+        }
+        BlockPos q=fill!=null?fill:nextFluid();
+        if(q==null)return false;
+        info="Vloeistof afdekken op "+q.toShortString();
+        var hit=fillHit(mc.player.getEyePosition(),q);
+        if(hit==null){
+            if(fillTries.merge(q,1,Integer::sum)>3){giveUp(q,"geen plek om te plaatsen");return true;}
+            var spots=new ArrayList<BlockPos>();
+            for(var t:BlockPos.betweenClosed(q.offset(-3,-2,-3),q.offset(3,1,3))){
+                if(!mc.level.hasChunkAt(t) || (stations.fly?!flight.safe(t):!(state(t).isAir() && state(t.above()).isAir()
+                    && state(t.below()).isCollisionShapeFullBlock(mc.level,t.below()))))continue;
+                if(new AABB(t).inflate(.3,0,.3).expandTowards(0,1,0).intersects(new AABB(q)))continue;
+                if(fillHit(Vec3.atBottomCenterOf(t).add(0,1.62,0),q)!=null)spots.add(t.immutable());
+            }
+            if(spots.isEmpty() || !stations.fly && ground==null){giveUp(q,"geen plek om te plaatsen");return true;}
+            var here=mc.player.blockPosition();
+            spots.sort(Comparator.comparingDouble(t->t.distSqr(here)));
+            beginWalk(spots.subList(0,Math.min(10,spots.size())));
+            return true;
+        }
+        int slot=filler();
+        if(slot<0){
+            check(!state(q).getFluidState().is(FluidTags.WATER) || !inArea(q),
+                "Geen blokken om water af te dekken. Neem bijvoorbeeld cobblestone of netherrack mee en hervat.");
+            giveUp(q,"geen blokken in de inventory");return true;
+        }
+        var player=mc.player;
+        player.getInventory().setSelectedSlot(slot);
+        Vec3 delta=hit.getLocation().subtract(player.getEyePosition());
+        float yaw=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
+        float pitch=(float)-Math.toDegrees(Math.atan2(delta.y,delta.horizontalDistance()));
+        float y=Steering.turn(player.getYRot(),yaw,44),x=Steering.turn(player.getXRot(),pitch,38);
+        player.setYRot(y);player.setXRot(x);
+        if(Math.abs(Steering.turn(y,yaw,180)-y)>.6 || Math.abs(x-pitch)>.6)return true;
+        var held=player.getMainHandItem();
+        var ctx=new BlockPlaceContext(player,InteractionHand.MAIN_HAND,held,hit);
+        if(!ctx.getClickedPos().equals(q) || !ctx.canPlace()){giveUp(q,"plaatsen niet mogelijk");return true;}
+        var anim=held.getAttackAnimation();
+        var result=mc.gameMode.useItemOn(player,InteractionHand.MAIN_HAND,hit);
+        if(!result.consumesAction()){giveUp(q,"plaatsing geweigerd");return true;}
+        player.swing(InteractionHand.MAIN_HAND,anim,false);
+        fill=q;fillTicks=0;hold=0;
+        return true;
+    }
     private void followStrip(){
         if(!mining || !stations.fly || steps.isEmpty() || goals!=null || collecting || inPortal()
                 || supplies.busy() || returnPoint!=null || exit!=null || ++sinceBreak>25)return;
@@ -656,6 +795,7 @@ final class Work {
             stopDigging();completedBlock();
         }
         if(mining && current==null) {
+            if(!targets.isEmpty() && fillTick())return false;
             // Drops are collected by walking behind the front. Fetch what is
             // left only once, when the layer is done, then go down.
             if(targets.isEmpty() && layer>=survey.bottom && !layerSwept){

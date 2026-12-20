@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 15:55:00 UTC · BEZIG · Laag voor laag graven
+
+- **Door** Claude op `laag-voor-laag`
+- **Doel en stand** Testversie 0.5.0. Nieuwe blokkeuze `all` (Alle blokken) met een blacklist per speler en server (`Stations.blacklist`, opgeslagen in het profiel, beheerd via F8 → Locaties → Blacklist met een lijst van alle vanilla-blokken). `Work.minable` is de gedeelde regel voor Work en Depot. Vloeistoffen: `Work.fillTick` dekt eerst al het water in de laag af met een gewoon blok uit de inventory, en lava of water naast een blok dat weg moet op het moment dat het nodig is. Lukt afdekken niet, dan wordt dat gelogd en het blok later overgeslagen.
+- **Bestanden** `Work.java`, `Job.java`, `Stations.java`, `Profile.java`, `Supplies.java`, `Depot.java`, `AutoPilot.java`, `web/app.js`, `web/index.html`, `web/style.css`, `Tests.java`, `LEESMIJ.md`, `downloads/0.5.0/`
+- **Controle** `java Build.java` met JDK 25.0.5: 171 controles geslaagd. JavaScript-syntaxis gecontroleerd in headless Edge (geen Node op deze pc). Nog niet in het spel gezien.
+- **Volgende stap** Timon test 0.5.0: alle blokken met een blacklist, en een laag met water. Let op het afdekken en of de bot daarna netjes verder graaft.
+
 ## 2026-12-20 15:00:00 UTC · BEZIG · Laag voor laag graven
 
 - **Door** Claude op `laag-voor-laag`

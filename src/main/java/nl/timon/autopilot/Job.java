@@ -51,7 +51,8 @@ record Job(Kind type, Pos a, Pos b, int seconds, String block, int depot, boolea
         if (k == Kind.WALK) return new Job(k, a, null, 0, "",0,false,false);
         Pos b = point(o, "2", minY, maxY);
         String material = k==Kind.DEPOT?"terrain":text(o, "block");
-        if (!MATERIALS.contains(material) && !((k==Kind.MINE || k==Kind.DEPOT) && (material.equals("terrain") || TERRAIN.contains(material)))) throw new IllegalArgumentException("Kies een ondersteund blok.");
+        if (k==Kind.MINE && material.equals("all")) material="all";
+        else if (!MATERIALS.contains(material) && !((k==Kind.MINE || k==Kind.DEPOT) && (material.equals("terrain") || TERRAIN.contains(material)))) throw new IllegalArgumentException("Kies een ondersteund blok.");
         long w = 1L + Math.abs(a.x-b.x), h = 1L + Math.abs(a.y-b.y), d = 1L + Math.abs(a.z-b.z);
         if (k==Kind.DEPOT && (Math.max(w,Math.max(h,d))>64 || w*h*d>32768))
             throw new IllegalArgumentException("Maximaal 32.768 plekken en 64 blokken per as.");
@@ -112,7 +113,7 @@ record Job(Kind type, Pos a, Pos b, int seconds, String block, int depot, boolea
         return switch(type) {
             case WAIT -> "Wacht " + seconds + " s";
             case WALK -> "Reis naar " + a;
-            case MINE -> "Graaf • " + (block.equals("terrain")?"terrein":block)+(depot>0?" + opslag ("+(autoSize?"auto":depot)+")":"");
+            case MINE -> "Graaf • " + (block.equals("terrain")?"terrein":block.equals("all")?"alle blokken":block)+(depot>0?" + opslag ("+(autoSize?"auto":depot)+")":"");
             case DEPOT -> "Opslag naast de mijn ("+depot+")"+(unload?" + lossen":"");
             case BUILD -> "Bouw • " + block;
         };

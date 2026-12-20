@@ -93,8 +93,8 @@ function setKind(k){
  put('pt',area?'Hoek A':'Bestemming');
  $('block').replaceChildren();
  if(state?.materials && area){
-  const blocks=k==='MINE'?['terrain',...new Set([...state.materials,...state.terrain].sort())]:state.materials;
-  for(const name of blocks)$('block').add(new Option(name==='terrain'?'Terrein en ertsen':name,name));
+  const blocks=k==='MINE'?['all','terrain',...new Set([...state.materials,...state.terrain].sort())]:state.materials;
+  for(const name of blocks)$('block').add(new Option(name==='all'?'Alle blokken (behalve blacklist)':name==='terrain'?'Terrein en ertsen':name,name));
  }
  put('explain',({DEPOT:'Kies de grenzen van je mijn. De bot zoekt buiten dit gebied een vrije vloer voor je opslag. De mijn zelf blijft intact.',MINE:'Met V ingeschakeld loopt de bot tijdens het graven mee over veilige stroken. Kies nether_bricks voor een Netherfort. Gebruik F7 voor beide hoeken of vul XYZ in.',BUILD:'Vult alleen lucht met één bloksoort uit je hotbar. Begin tegen een bestaande steunwand of vloer.',WALK:'Gebruik de coördinaten van je voeten. Vliegen stel je in bij Locaties. Lopen vereist Baritone.',WAIT:'De speler wacht op de huidige plek. Eén seconde is 20 clientticks.'})[k]);
  preview()
@@ -140,7 +140,7 @@ $('job').onsubmit=e=>{
   pending={...j,confirm:true,session:state.session};
   put('review',[({MINE:'Afgraven',DEPOT:'Alleen opslag bouwen',BUILD:'Bouwen'})[j.type]+' in '+dim(j.dim),
    [j.x,j.y,j.z].join(' ')+'   →   '+[j.x2,j.y2,j.z2].join(' '),volume(j),
-   j.type==='DEPOT'?'Dit zijn de grenzen van je mijn. Er wordt niets afgegraven.':j.block==='terrain'?'Natuurlijke blokken en ertsen, ook als je die zelf hebt geplaatst.':j.block,
+   j.type==='DEPOT'?'Dit zijn de grenzen van je mijn. Er wordt niets afgegraven.':j.block==='all'?'Alle blokken behalve je blacklist. Kisten en andere blokken met inhoud blijven staan. Water in een laag wordt eerst met blokken uit je inventory afgedekt.':j.block==='terrain'?'Natuurlijke blokken en ertsen, ook als je die zelf hebt geplaatst.':j.block,
    j.depot?'Buiten de selectie plaatsen en vrijgeven voor opslag • maximaal '+j.depot+' shulkerbox(en), één restkist en zo nodig een werkbank. Mag materialen uit je inventory en gemarkeerde bronnen gebruiken.':'',
    j.unload?'Ook je al aanwezige graafmaterialen worden gelost.':'',
    j.type==='MINE'&&!j.depot&&!state.stations.chests.some(b=>!b.source)?'Geen opslag ingesteld. Drops blijven in je inventory zolang er plek is.':'',
@@ -329,7 +329,7 @@ function paint(s){
  $('progress').hidden=!p?.total;if(p?.total){$('progress').max=p.total;$('progress').value=p.done+p.skipped}
  put('details',!p?'':p.retry?'Nieuwe poging over '+Math.ceil(p.retry/20)+' s':s.queue[0]?.job.type==='MINE'?
   fmt(p.done)+' / '+fmt(p.total)+' blokken · '+Number(p.rate||0).toFixed(2).replace('.',',')+' blokken/s · '+fmt(p.picked||0)+' items opgepakt · '+p.skipped+' overgeslagen · '+p.lost+' drops genegeerd':'');
- refreshQueue(s);refreshLocations(s);
+ refreshQueue(s);refreshLocations(s);refreshBlacklist(s);
  $('inventory').replaceChildren();put('itemCount',Object.keys(s.items).length+' soorten');
  for(const [item,count] of Object.entries(s.items)){let chip=el('span',item.replaceAll('_',' '));chip.append(el('b',fmt(count)));$('inventory').append(chip)}
  $('logs').replaceChildren();
@@ -337,6 +337,15 @@ function paint(s){
  if(!overview && s.survey && (s.running && s.queue[0]?.job.type==='MINE' && !prevScan))showScan=true;
  draw()
 }
+let lastBlack='',listed=false;
+function refreshBlacklist(s){
+ if(!listed&&s.blocks){listed=true;for(const b of s.blocks)$('allBlocks').append(new Option(b))}
+ const list=s.stations.blacklist||[],key=list.join();if(key===lastBlack)return;lastBlack=key;
+ put('blackCount',list.length+(list.length===1?' blok':' blokken'));
+ $('blacklist').replaceChildren();
+ for(const b of list){const chip=el('button',b.replaceAll('_',' ')+'  ✕','sub');chip.type='button';chip.title='Haal '+b+' van de blacklist';chip.onclick=()=>run('blacklist',{block:b,on:false});$('blacklist').append(chip)}
+}
+$('blackForm').onsubmit=async e=>{e.preventDefault();const b=$('blackInput').value.trim().toLowerCase().replace(/^minecraft:/,'').replaceAll(' ','_');if(!b)return;if(await run('blacklist',{block:b,on:true},b+' wordt niet meer gehakt'))$('blackInput').value=''};
 async function poll(){
  try{paint(await request())}
  catch(e){put('status','Geen verbinding');$('led').classList.remove('live');$('banner').hidden=false;put('banner',!auth?'Open de lokale link via F8 in Minecraft.':e.message+' · Druk op F8 om opnieuw te verbinden.');$('start').disabled=true;$('plan').disabled=true}

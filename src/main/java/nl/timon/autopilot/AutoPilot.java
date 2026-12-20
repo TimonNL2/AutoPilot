@@ -286,6 +286,17 @@ public final class AutoPilot implements ClientModInitializer {
         if(!o.has("session") || !session.equals(o.get("session").getAsString()))
             throw new IllegalArgumentException("Wereld gewijzigd. Controleer je nieuwe positie.");
         switch(o.get("action").getAsString()) {
+            case "blacklist" -> {
+                String block=o.has("block")?o.get("block").getAsString().replace("minecraft:",""):"";
+                if(!blocks().contains(block)) throw new IllegalArgumentException("Onbekend blok.");
+                boolean on=!o.has("on") || o.get("on").getAsBoolean();
+                if(on){if(!stations.blacklist.contains(block)){
+                    if(stations.blacklist.size()>=2048)throw new IllegalArgumentException("Blacklist is vol.");
+                    stations.blacklist.add(block);java.util.Collections.sort(stations.blacklist);}}
+                else stations.blacklist.remove(block);
+                Profile.save(profile,stations);
+                log((on?"Blacklist + ":"Blacklist − ")+block,"info");
+            }
             case "travelSettings" -> {
                 if(o.has("cruise"))stations.cruise=Job.number(o,"cruise",1,3);
                 if(o.has("reconnect"))stations.reconnect=o.get("reconnect").getAsBoolean();
@@ -425,6 +436,17 @@ public final class AutoPilot implements ClientModInitializer {
             try { publish(c); } catch(RuntimeException|LinkageError e) { if(tick%100==0) LOG.warn("Status mislukt",e); }
         }
     }
+    private static List<String> allBlocks;
+    /** Every vanilla block id, for the blacklist. */
+    static List<String> blocks(){
+        if(allBlocks==null){
+            var out=new ArrayList<String>();
+            for(var key:net.minecraft.core.registries.BuiltInRegistries.BLOCK.keySet())
+                if(key.getNamespace().equals("minecraft") && !key.getPath().endsWith("air"))out.add(key.getPath());
+            java.util.Collections.sort(out);allBlocks=List.copyOf(out);
+        }
+        return allBlocks;
+    }
     private void publish(Minecraft c) {
         Map<String,Object> s=new LinkedHashMap<>();
         boolean online=world!=null && owner!=null;
@@ -433,7 +455,7 @@ public final class AutoPilot implements ClientModInitializer {
         s.put("persistent",profile!=null);s.put("session",session); s.put("online",online); s.put("running",running);
         s.put("chunks",atlas.visible());s.put("cached",atlas.remembered());
         s.put("stations",stations); s.put("terrain",Job.TERRAIN); s.put("baritone",walker!=null); s.put("note",note); s.put("queue",queue);
-        s.put("log",lines); s.put("completed",completed); s.put("materials",Job.MATERIALS);
+        s.put("log",lines); s.put("completed",completed); s.put("materials",Job.MATERIALS); s.put("blocks",blocks());
         s.put("locations", locations); s.put("markId",markId);s.put("a",a);s.put("b",b);
         if(survey!=null) s.put("survey",survey);
         if(active!=null) {

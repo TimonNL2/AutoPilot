@@ -35,6 +35,8 @@ final class Stations {
     }
     record Farm(String dim,Job.Pos stand,float yaw,float pitch) {}
     final ArrayList<Chest> chests=new ArrayList<>();
+    /** Block ids (without minecraft:) that are never mined. */
+    final ArrayList<String> blacklist=new ArrayList<>();
     Farm farm;
     record Portal(Job.Pos gate, Job.Pos exit) {}
     final Map<String,Portal> portals=new HashMap<>();
