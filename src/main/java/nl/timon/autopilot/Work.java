@@ -510,6 +510,16 @@ final class Work {
         info="Drops ophalen";return true;
     }
     boolean recover(String reason){
+        if(job.type()==Job.Kind.PROOF && spot!=null && routeFails<8 && (reason.contains("doorgang") || reason.contains("Obstakel")
+                || reason.contains("vliegroute") || reason.contains("beweging") || reason.contains("tegen") || reason.contains("Landen")
+                || reason.contains("Tunnel") || reason.contains("zicht"))){
+            // Unreachable spawn spot: try once more, then skip it and go on.
+            clearRoute();stopDigging();hold=0;routeFails++;
+            if(proofTries.merge(spot,2,Integer::sum)>=4)dropSpot(spot,reason);
+            cooldown=10;return true;
+        }
+        // Stuck everywhere: wait the normal 10 s, then keep skipping spots.
+        if(job.type()==Job.Kind.PROOF && routeFails>=8)routeFails=4;
         if(!mining && !storage)return false;
         clearRoute();stopDigging();
         if(!inPortal() && exit==null && supplies.canResume(Stations.dim(mc),Flight.feet(mc.player)))return true;
@@ -759,6 +769,7 @@ final class Work {
         var hit=mc.level.clip(new ClipContext(eye,end,ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,mc.player));
         return hit.getType()==HitResult.Type.BLOCK && hit.getBlockPos().equals(block) && hit.getDirection()==face ? hit : null;
     }
+    private int routeFails;
     private void dropSpot(BlockPos s,String why){
         proofTodo.remove(s);proofFailed.add(s);spot=null;placeWait=0;
         if(proofFailed.size()<=6 || proofFailed.size()%50==0)log.accept("Spawnplek overgeslagen • "+s.toShortString()+" • "+why);
@@ -844,7 +855,7 @@ final class Work {
         var s=spot;
         if(!mc.level.hasChunkAt(s)){dropSpot(s,"niet geladen");return false;}
         if(!Proof.spawnable(mc.level,s,nether)){
-            if(placeWait>0)done++;
+            if(placeWait>0){done++;routeFails=0;}
             proofTodo.remove(s);spot=null;placeWait=0;return false;
         }
         if(placeWait>0){

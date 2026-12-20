@@ -53,11 +53,10 @@ final class Flight implements Walker {
     /** The cell the body stands in. On soul sand, mud, slabs or a path the
      *  feet are inside the floor block's cell, which is not where the body is. */
     static BlockPos feet(net.minecraft.world.entity.Entity p){
-        BlockPos b=p.blockPosition();
-        var level=p.level();
-        var shape=level.getBlockState(b).getCollisionShape(level,b);
-        if(!shape.isEmpty() && p.getY()-b.getY()>=shape.max(Direction.Axis.Y)-.01)return b.above();
-        return b;
+        // Round the height: on a slab (y .5), soul sand (.875) or a path
+        // block the body is in the cell above, also at the edge of the block
+        // where the centre hangs over air next to it.
+        return BlockPos.containing(p.getX(),Math.floor(p.getY()+.5),p.getZ());
     }
     static boolean supported(Minecraft c){
         return c.player.onGround() || !room(c,-.006);
@@ -354,6 +353,13 @@ final class Flight implements Walker {
         path.clear();
         Vec3 center=Vec3.atBottomCenterOf(feet(mc.player));
         if(here.distanceToSqr(center)>.001 && clear(here,center))return center;
+        // Standing on the edge of a slab or another low block: rise to a whole
+        // block height first, where the grid route starts.
+        Vec3 real=mc.player.position();
+        for(double up:new double[]{Math.ceil(real.y)-real.y+.001,1.001}){
+            var lift=real.add(0,up,0);
+            if(up>.002 && clear(real,lift))return lift;
+        }
         return null;
     }
     boolean drive(){

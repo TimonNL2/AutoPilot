@@ -4,6 +4,16 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-20 • 0.6.8 • Spawnproof: niet meer eindeloos "Geen vrije doorgang"
+
+- Status: KLAAR, nog niet in-game getest.
+- Oorzaak (uit timons video): hij stond op de rand van een zelf geplaatste slab (y .5) en zijn midden hing boven lucht in de cel ernaast. `Flight.feet()` gaf toen de cel van de slab zelf, en elke route vanaf die hoogte botste met de slab. Daarom kwam steeds "Geen vrije doorgang", met elke 10 s een nieuwe poging.
+- Fix: `feet()` rondt de hoogte af (`floor(y+.5)`). Lukt geen route, dan stijgt hij eerst naar een hele blokhoogte of een blok hoger.
+- Spawnproof: lukt de route naar een spawnplek niet, dan probeert hij het nog één keer en slaat hij de plek daarna over. Na 8 mislukkingen zonder plaatsing wacht hij de gewone 10 s en gaat daarna verder met overslaan.
+- Test: `java Build.java`, 178 controles geslaagd.
+- Volgende stap: in-game spawnproofen op slabs testen.
+
+
 ## 2026-12-20 • 0.6.7 • Vastlopen op niet-volle blokken, hoger vliegen
 
 - Status: KLAAR, nog niet in-game getest.
