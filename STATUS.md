@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 16:10:00 UTC · BEZIG · Laag voor laag graven
+
+- **Door** Claude op `laag-voor-laag`
+- **Doel en stand** Testversie 0.5.1, reizen. `Flight.plan` is nu een gewogen A* (tot 60.000 knopen) over alle bekende ruimte: geladen chunks plus de onthouden chunks uit `Atlas`. Onbekende ruimte telt nooit als lucht; is het doel niet bereikbaar via bekende ruimte, dan vliegt de bot naar het dichtstbijzijnde bekende punt en plant opnieuw. Vrije ruimte krijgt een kleine voorkeur boven langs muren schuren. `waypoint` vliegt alleen rechtdoor als er geen route is of het doel binnen 16 blokken in zicht is, zodat hij niet steeds terugkeert naar dezelfde doodlopende muur. Kruissnelheden omhoog: 8, 12 en 16 b/s (was 5,7, 8,4 en 10,8).
+- **Bestanden** `Flight.java`, `Steering.java`, `web/index.html`, `LEESMIJ.md`, versienummers, `downloads/0.5.1/`
+- **Controle** `java Build.java` met JDK 25.0.5: 171 controles geslaagd. De routeplanner zelf wordt niet door de tests gedekt (vereist Minecraft). Nog niet in het spel gezien.
+- **Volgende stap** Timon test een reis in de Nether door eerder bezocht gebied. Let op terugzettingen door de server bij 16 b/s.
+
 ## 2026-12-20 15:55:00 UTC · BEZIG · Laag voor laag graven
 
 - **Door** Claude op `laag-voor-laag`

@@ -139,31 +139,43 @@ final class Flight implements Walker {
     private int dist(BlockPos p) {
         return Math.abs(p.getX()-target.getX())+Math.abs(p.getY()-target.getY())+Math.abs(p.getZ()-target.getZ());
     }
+    /** Weighted A* over everything the bot has seen: loaded chunks and the
+     *  remembered palettes of chunks it visited before. Unknown space is never
+     *  treated as air. If the target is not reachable through known space,
+     *  fly to the known cell closest to it and plan again from there. */
+    static final int BUDGET=60000;
     private void plan(BlockPos start) {
-        var open=new PriorityQueue<Node>(Comparator.<Node>comparingInt(n->n.cost+n.h).thenComparingInt(Node::h));
+        path.clear();
+        var open=new PriorityQueue<Node>(Comparator.<Node>comparingInt(n->n.cost+n.h*3/2).thenComparingInt(Node::h));
         var seen=new HashSet<BlockPos>();
         Node best=new Node(start,null,0,dist(start)); open.add(best);seen.add(start);
-        for(int i=0;i<1300 && !open.isEmpty();i++){
+        for(int i=0;i<BUDGET && !open.isEmpty();i++){
             Node n=open.remove();
-            if(n.h<best.h) best=n;
-            if(n.h==0 || n.cost>=36 && n.h<dist(start)-6) break;
+            if(n.h<best.h || n.h==best.h && n.cost<best.cost) best=n;
+            if(n.h==0) break;
             for(var d:Direction.values()){
                 BlockPos p=n.p.relative(d);
-                if(seen.add(p) && safe(p)) open.add(new Node(p,n,n.cost+1,dist(p)));
+                if(!seen.add(p) || !safe(p)) continue;
+                // Slightly prefer open space over hugging walls and floors.
+                int extra=snug(p)?1:0;
+                open.add(new Node(p,n,n.cost+2+extra,2*dist(p)));
             }
         }
-        if(best.h>0 && (best.prev==null || best.h+8>dist(start))) {
+        if(best.prev==null) {
             var trail=atlas.trail(mc.level,start,target);
-            if(!trail.isEmpty() && dist(trail.getLast())<best.h+1) {
-                for(var p:trail) {
-                    if(!safe(p) || path.size()>=96)break;
-                    path.addLast(p);
-                }
-                if(!path.isEmpty())return;
-            }
+            for(var p:trail){ if(!safe(p))break; path.addLast(p); }
+            if(!path.isEmpty())return;
+            throw new IllegalStateException("Geen vrije vliegroute naar "+target.toShortString()+".");
         }
-        if(best.prev==null) throw new IllegalStateException("Geen vrije vliegroute naar "+target.toShortString()+".");
         for(var n=best;n.prev!=null;n=n.prev) path.addFirst(n.p);
+    }
+    private boolean snug(BlockPos p){
+        for(var d:Direction.values()){
+            if(d==Direction.UP)continue;
+            var s=atlas.known(mc.level,p.relative(d));
+            if(s==null || !s.isAir())return true;
+        }
+        return false;
     }
     // Conservative swept player volume. Each short span contains the entire
     // body between samples, including both shoulders when turning a corner.
@@ -227,7 +239,10 @@ final class Flight implements Walker {
         Vec3 end=Vec3.atBottomCenterOf(target);
         double length=here.distanceTo(end);
         Vec3 ahead=length<=16 ? end : here.lerp(end,16.0/length);
-        if(clear(here,ahead)){
+        // Fly straight only without a planned route, or when the target
+        // itself is in sight. Otherwise keep following the route, so the
+        // bot does not turn back into the same dead end.
+        if((path.isEmpty() || length<=16) && clear(here,ahead)){
             path.clear();
             return ahead;
         }

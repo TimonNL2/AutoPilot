@@ -4,7 +4,7 @@ package nl.timon.autopilot;
 final class Steering {
     private Steering(){}
     static double limit(int speed){
-        return switch(speed){case 1 -> .285; case 3 -> .54; default -> .42;};
+        return switch(speed){case 1 -> .40; case 3 -> .80; default -> .60;};
     }
     static double step(double remaining,double previous,double limit){
         if(remaining<=0)return 0;
