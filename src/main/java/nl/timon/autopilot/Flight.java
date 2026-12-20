@@ -163,7 +163,21 @@ final class Flight implements Walker {
             if(!s.isAir() && !(s.getBlock()==Blocks.NETHER_PORTAL && gate!=null && q.distSqr(gate)<40) && !open(s,q))return false;
         }
         var below=atlas.known(mc.level,p.below());
-        return below!=null && below.getBlock()!=Blocks.LAVA && !below.is(Blocks.MAGMA_BLOCK) && !below.is(Blocks.FIRE) && !below.is(Blocks.CACTUS);
+        if(below==null || below.getBlock()==Blocks.LAVA || below.is(Blocks.MAGMA_BLOCK) || below.is(Blocks.FIRE) || below.is(Blocks.CACTUS))return false;
+        // Fences, walls and closed gates stick 0.5 into the cell above them.
+        var shape=below.getCollisionShape(mc.level,p.below());
+        return shape.isEmpty() || shape.max(Direction.Axis.Y)<=1.0;
+    }
+    /** Where the feet rest in cell p: on top of soul sand, a slab or a path
+     *  block that is lower than the cell, otherwise the bottom of the cell. */
+    Vec3 point(BlockPos p){
+        var c=Vec3.atBottomCenterOf(p);
+        if(mc.level==null || !mc.level.hasChunkAt(p.below()))return c;
+        var below=p.below();
+        var shape=mc.level.getBlockState(below).getCollisionShape(mc.level,below);
+        if(shape.isEmpty())return c;
+        double top=shape.max(Direction.Axis.Y);
+        return top>=.5 && top<1 ? new Vec3(c.x,below.getY()+top,c.z) : c;
     }
     private int dist(BlockPos p) {
         return Math.abs(p.getX()-target.getX())+Math.abs(p.getY()-target.getY())+Math.abs(p.getZ()-target.getZ());
@@ -187,7 +201,7 @@ final class Flight implements Walker {
                 if(!seen.add(p) || !passable(p)) continue;
                 // Slightly prefer open space over hugging walls and floors.
                 // Digging is allowed but costs much more than flying around.
-                int extra=(snug(p)?1:0)+12*solid(p);
+                int extra=(snug(p)?1:0)+12*solid(p)+(hugs(p)?4:0);
                 open.add(new Node(p,n,n.cost+2+extra,2*dist(p)));
             }
         }
@@ -198,6 +212,14 @@ final class Flight implements Walker {
             throw new IllegalStateException("Geen vrije vliegroute naar "+target.toShortString()+".");
         }
         for(var n=best;n.prev!=null;n=n.prev) path.addFirst(n.p);
+    }
+    /** Right on the ground while there is room to fly a block higher. */
+    private boolean hugs(BlockPos p){
+        if(target!=null && dist(p)<=3)return false;
+        var below=atlas.known(mc.level,p.below());
+        if(below==null || below.isAir())return false;
+        var top=atlas.known(mc.level,p.above(2));
+        return top!=null && top.isAir();
     }
     private boolean snug(BlockPos p){
         for(var d:Direction.values()){
@@ -266,7 +288,7 @@ final class Flight implements Walker {
     boolean stride(BlockPos goal){
         if(!automatic || target!=null || !supported(mc) || !floorAt(goal))return false;
         Vec3 here=mc.player.position();
-        Vec3 delta=Vec3.atBottomCenterOf(goal).subtract(here);
+        Vec3 delta=point(goal).subtract(here);
         double length=delta.horizontalDistance();
         if(Math.abs(delta.y)>.55 || length>4.5)return false;
         if(length<.035)return true;
@@ -290,13 +312,15 @@ final class Flight implements Walker {
             var top=new Vec3(here.x,stand.getY()+.001,here.z);
             if(clear(here,top))here=top;
         }
-        Vec3 end=Vec3.atBottomCenterOf(target);
+        Vec3 end=point(target);
         double length=here.distanceTo(end);
         Vec3 ahead=length<=16 ? end : here.lerp(end,16.0/length);
         // Fly straight only without a planned route, or when the target
         // itself is in sight. Otherwise keep following the route, so the
         // bot does not turn back into the same dead end.
-        if((path.isEmpty() || length<=16) && clear(here,ahead)){
+        // Longer trips follow the route, which keeps a block of air under
+        // the player where there is room instead of skimming the ground.
+        if(length<=6 && clear(here,ahead)){
             path.clear();
             return ahead;
         }
@@ -335,7 +359,7 @@ final class Flight implements Walker {
     boolean drive(){
         if(target==null)return false;
         var player=mc.player;
-        Vec3 here=player.position(),end=Vec3.atBottomCenterOf(target);
+        Vec3 here=player.position(),end=point(target);
         // Do not finish a descent a few centimetres above a solid work
         // floor. Even a small gap would cause the airborne mining penalty.
         double flat=(here.x-end.x)*(here.x-end.x)+(here.z-end.z)*(here.z-end.z);
@@ -347,6 +371,16 @@ final class Flight implements Walker {
             // collision handling settle the last fraction onto the known floor.
             if(++blocked>12)throw new IllegalStateException("Landen op de werkvloer lukt niet.");
             player.setDeltaMovement(0,-.08,0);
+            return false;
+        }
+        BlockPos cell=feet(player);
+        if(flat<.01 && here.y>=end.y-.05 && here.y<=end.y+1.2 && floorAt(target)
+                && (cell.equals(target) || cell.equals(target.above()))){
+            if(supported(mc) && cell.equals(target))return true;
+            // Settle onto a lower floor (soul sand, slab, path) in this column.
+            if(++blocked>60)throw new IllegalStateException("Landen op de werkvloer lukt niet.");
+            velocity=Vec3.ZERO;
+            player.setDeltaMovement((end.x-here.x)*.5,-Math.min(.2,Math.max(.04,here.y-end.y)),(end.z-here.z)*.5);
             return false;
         }
         Vec3 goal=waypoint(here);

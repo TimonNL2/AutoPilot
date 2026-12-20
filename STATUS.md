@@ -4,6 +4,17 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-20 • 0.6.7 • Vastlopen op niet-volle blokken, hoger vliegen
+
+- Status: KLAAR, nog niet in-game getest.
+- Oorzaak: bij aankomst mikte `Flight.drive()` op de onderkant van de doelcel. Boven soul sand, een slab of een padblok zakte hij een tick, viel dan buiten de aankomstmarge en vloog weer omhoog naar die onderkant. Zo bleef hij eindeloos op en neer zweven.
+- Fix: `Flight.point()` geeft de echte hoogte van de vloer. Rijden, stappen en landen mikken daarop, en boven het doel zakt hij recht omlaag tot hij staat.
+- Hekken, muren en poorten steken een halve cel uit. De cel erboven geldt niet meer als vrij in de route.
+- Op wens van timon: vanaf 6 blokken afstand volgt hij de route, en A* geeft een strafpunt voor vliegen vlak boven de grond als er ruimte is. Zo blijft hij ongeveer een blok boven de grond, behalve in gangen van 2 hoog.
+- Test: `java Build.java`, 178 controles geslaagd.
+- Volgende stap: in-game testen van het landen op soul sand en slabs, en de vlieghoogte tijdens het reizen.
+
+
 ## 2026-12-20 • 0.6.6 • Repareren bij XP-farm, automatisch eten, soul sand
 
 - Status: KLAAR, nog niet in-game getest.
