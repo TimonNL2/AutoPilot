@@ -84,11 +84,14 @@ final class Proof {
         for(var zone:zones)if(zone.contains(dim,p))return true;
         return false;
     }
-    /** A mob could appear with its feet in p: an empty, unlit cell on a valid floor. */
-    static boolean spawnable(ClientLevel level,BlockPos p,boolean nether){
+        private static boolean empty(ClientLevel level,BlockPos p){
         var s=level.getBlockState(p);
-        if(!s.isAir() && (!s.getCollisionShape(level,p).isEmpty() || !s.getFluidState().isEmpty() || s.isSignalSource()
-            || s.is(BlockTags.PREVENT_MOB_SPAWNING_INSIDE)))return false;
+        return s.isAir() || s.getCollisionShape(level,p).isEmpty() && s.getFluidState().isEmpty() && !s.isSignalSource()
+            && !s.is(BlockTags.PREVENT_MOB_SPAWNING_INSIDE);
+    }
+    /** At least two free blocks above a valid floor: only there do the usual mobs fit. */
+    static boolean spawnable(ClientLevel level,BlockPos p,boolean nether){
+        if(!empty(level,p) || !empty(level,p.above()))return false;
         var below=p.below();
         var floor=level.getBlockState(below);
         if(!floor.isValidSpawn(level,below,nether?EntityTypes.ZOMBIFIED_PIGLIN:EntityTypes.ZOMBIE))return false;

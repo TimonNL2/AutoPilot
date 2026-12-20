@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 17:05:00 UTC · BEZIG · Vliegen langs halve blokken, spawnproof 2 hoog
+
+- **Door** Claude op `laag-voor-laag`
+- **Doel en stand** Testversie 0.6.4. `Flight.clear` gebruikt nu de echte botsingsvormen (`noBlockCollision`) in plaats van "alleen lucht", met een aparte weigering van vloeistoffen. `Flight.safe` laat blokken zonder botsing door (gras, bloemen, fakkels, knoppen), behalve cobweb, bessenstruik, vuur, wither rose, poedersneeuw en portalen. `floorAt` accepteert vloeren van minstens een half blok (soul sand, modder, slabs). Aankomst en meelopen werken nu ook als de voeten op zo'n lagere vloer staan; voorheen bleef de bot daar hangen. Spawnproof telt alleen plekken met minstens 2 vrije blokken boven een geldige vloer.
+- **Bestanden** `Flight.java`, `Proof.java`, versienummers, `downloads/0.6.4/`
+- **Controle** `java Build.java` met JDK 25.0.5: 176 controles geslaagd. Nog niet in het spel gezien.
+- **Volgende stap** Timon test vliegen over soul sand, slabs en hekken, en opnieuw een spawnproof-telling.
+
 ## 2026-12-20 16:55:00 UTC · BEZIG · Spawnproofen
 
 - **Door** Claude op `laag-voor-laag`

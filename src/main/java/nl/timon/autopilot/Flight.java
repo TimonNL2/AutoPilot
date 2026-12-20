@@ -151,7 +151,7 @@ final class Flight implements Walker {
         for(int i=0;i<2;i++){
             var q=p.above(i);var s=atlas.known(mc.level,q);
             if(s==null)return false;
-            if(!s.isAir() && !(s.getBlock()==Blocks.NETHER_PORTAL && gate!=null && q.distSqr(gate)<40))return false;
+            if(!s.isAir() && !(s.getBlock()==Blocks.NETHER_PORTAL && gate!=null && q.distSqr(gate)<40) && !open(s,q))return false;
         }
         var below=atlas.known(mc.level,p.below());
         return below!=null && below.getBlock()!=Blocks.LAVA && !below.is(Blocks.MAGMA_BLOCK) && !below.is(Blocks.FIRE) && !below.is(Blocks.CACTUS);
@@ -223,20 +223,35 @@ final class Flight implements Walker {
                     for(int by=first;by<=top;by++){
                         probe.set(bx,by,bz);
                         var block=level.getBlockState(probe);
-                        if(!block.isAir() && !(gate!=null && block.is(Blocks.NETHER_PORTAL) && probe.distSqr(gate)<40))return false;
+                        // Grass, flowers, torches and the like are no obstacle,
+                        // liquids always are.
+                        if(!block.getFluidState().isEmpty())return false;
                     }
                 }
+            // Use the real collision shapes: slabs, soul sand, carpets, fences
+            // and stairs are judged by their actual size.
+            var body=new AABB(Math.min(x,X)-width,Math.min(y,Y)+.001,Math.min(z,Z)-width,
+                Math.max(x,X)+width,Math.max(y,Y)+height,Math.max(z,Z)+width);
+            if(!level.noBlockCollision(mc.player,body))return false;
             x=X;y=Y;z=Z;
         }
         return true;
     }
     // A work step never jumps between platforms or walks on an unconfirmed
     // block. Stay grounded so normal survival tool speed and pickups work.
+    /** Grass, flowers, torches, buttons: no collision, no harm. */
+    private boolean open(net.minecraft.world.level.block.state.BlockState s,BlockPos q){
+        return s.getFluidState().isEmpty() && s.getCollisionShape(mc.level,q).isEmpty()
+            && !s.is(Blocks.COBWEB) && !s.is(Blocks.SWEET_BERRY_BUSH) && !s.is(Blocks.FIRE) && !s.is(Blocks.SOUL_FIRE)
+            && !s.is(Blocks.WITHER_ROSE) && !s.is(Blocks.POWDER_SNOW) && !s.is(Blocks.NETHER_PORTAL) && !s.is(Blocks.END_PORTAL);
+    }
     boolean floorAt(BlockPos p){
         if(!safe(p))return false;
         BlockPos b=p.below();
         var floor=mc.level.getBlockState(b);
-        return floor.isCollisionShapeFullBlock(mc.level,b) && floor.getFluidState().isEmpty()
+        var shape=floor.getCollisionShape(mc.level,b);
+        // Full blocks, but also soul sand, mud and slabs: anything at least half high.
+        return !shape.isEmpty() && shape.max(Direction.Axis.Y)>=.5 && floor.getFluidState().isEmpty()
             && !floor.is(Blocks.CAMPFIRE) && !floor.is(Blocks.SOUL_CAMPFIRE);
     }
     boolean stride(BlockPos goal){
@@ -244,7 +259,7 @@ final class Flight implements Walker {
         Vec3 here=mc.player.position();
         Vec3 delta=Vec3.atBottomCenterOf(goal).subtract(here);
         double length=delta.horizontalDistance();
-        if(Math.abs(delta.y)>.01 || length>4.5)return false;
+        if(Math.abs(delta.y)>.55 || length>4.5)return false;
         if(length<.035)return true;
         double pace=Steering.pace(length,cruise);
         var move=new Vec3(delta.x*pace/length,0,delta.z*pace/length);
@@ -305,6 +320,9 @@ final class Flight implements Walker {
         Vec3 here=player.position(),end=Vec3.atBottomCenterOf(target);
         // Do not finish a descent a few centimetres above a solid work
         // floor. Even a small gap would cause the airborne mining penalty.
+        double flat=(here.x-end.x)*(here.x-end.x)+(here.z-end.z)*(here.z-end.z);
+        if(flat<.005 && here.y>=end.y-.55 && here.y<=end.y+.05 && supported(mc)
+                && (player.blockPosition().equals(target) || player.blockPosition().equals(target.below())))return true;
         if(here.distanceToSqr(end)<.005 && player.blockPosition().equals(target)){
             if(!floorAt(target) || supported(mc))return true;
             // Small velocities may be rounded away by vanilla. Let normal
