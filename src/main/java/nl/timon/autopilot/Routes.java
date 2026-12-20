@@ -11,7 +11,9 @@ import java.util.*;
 final class Routes {
     static final int STEP=4, SNAP=3, MAX=150_000;
     private static final Gson JSON=new Gson();
-    private record Store(Map<String,Graph> dims) {}
+    // manual: recorded on purpose. Older files were learned automatically
+    // and could contain dead ends, so those are not loaded.
+    private record Store(Map<String,Graph> dims,boolean manual) {}
     static final class Graph {
         final List<int[]> nodes=new ArrayList<>();
         final List<int[]> edges=new ArrayList<>();
@@ -75,8 +77,10 @@ final class Routes {
         if(g==null || g.nodes.isEmpty())return null;
         double straight=Math.sqrt(d2(start,goal[0],goal[1],goal[2]));
         if(straight<48)return null;
-        int a=g.near(start[0],start[1],start[2],24);
-        int b=g.near(goal[0],goal[1],goal[2],(int)Math.min(64,straight/3));
+        // Join a recorded route within 64 blocks and leave it where it comes
+        // closest to the goal.
+        int a=g.near(start[0],start[1],start[2],64);
+        int b=g.near(goal[0],goal[1],goal[2],(int)Math.min(96,straight/2));
         if(a<0 || b<0 || a==b)return null;
         // A* over the remembered graph.
         var cost=new HashMap<Integer,Double>();var prev=new HashMap<Integer,Integer>();
@@ -151,7 +155,7 @@ final class Routes {
         if(file==null || !Files.isRegularFile(file))return;
         try{
             var s=JSON.fromJson(Files.readString(file),Store.class);
-            if(s!=null && s.dims()!=null)s.dims().forEach((d,g)->{
+            if(s!=null && s.manual() && s.dims()!=null)s.dims().forEach((d,g)->{
                 if(d==null || g==null || g.nodes.size()>MAX)return;
                 for(var p:g.nodes)if(p==null || p.length!=3)return;
                 for(var e:g.edges)if(e==null || e.length!=2 || e[0]<0 || e[1]<0 || e[0]>=g.nodes.size() || e[1]>=g.nodes.size())return;
@@ -164,7 +168,7 @@ final class Routes {
         try{
             Files.createDirectories(file.getParent());
             Path tmp=file.resolveSibling(file.getFileName()+".tmp");
-            Files.writeString(tmp,JSON.toJson(new Store(dims)));
+            Files.writeString(tmp,JSON.toJson(new Store(dims,true)));
             Files.move(tmp,file,StandardCopyOption.REPLACE_EXISTING);
             dirty=false;
         }catch(Exception ex){AutoPilot.LOG.warn("Routes niet opgeslagen",ex);}

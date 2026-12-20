@@ -48,6 +48,7 @@ public final class AutoPilot implements ClientModInitializer {
     private final Meal meal=new Meal(x->log(x,"info"));
     private final Routes routes=new Routes();
     private int sentRoutes=-1;private long routesAt;
+    private boolean recording;
     private int retry,loading;
     private boolean transitioning(){return active!=null && active.inPortal() || loading>0;}
     private boolean blocked(Minecraft c) {
@@ -255,8 +256,8 @@ public final class AutoPilot implements ClientModInitializer {
             measuredTicks=0;speedFrom=owner.position();
         }
         atlas.record(world,owner.blockPosition());
-        // Learn the routes the player flies or walks by hand.
-        if(!running && stations.learn && !owner.isPassenger() && !owner.isSpectator() && owner.isAlive()){
+        // Record a route only while the player asked for it.
+        if(recording && !running && !owner.isPassenger() && !owner.isSpectator() && owner.isAlive()){
             var f=Flight.feet(owner);routes.record(Stations.dim(c),f.getX(),f.getY(),f.getZ());
         } else routes.pause();
         if(tick%1200==0)routes.save();
@@ -316,6 +317,12 @@ public final class AutoPilot implements ClientModInitializer {
                 else stations.blacklist.remove(block);
                 Profile.save(profile,stations);
                 log((on?"Blacklist + ":"Blacklist − ")+block,"info");
+            }
+            case "routeRecord" -> {
+                recording=o.has("on") && o.get("on").getAsBoolean();
+                if(recording && running)throw new IllegalArgumentException("Pauzeer eerst de taak. Opnemen werkt als jij zelf vliegt.");
+                routes.pause();routes.save();routesAt=0;
+                log(recording?"Route opnemen gestart. Vlieg de route zelf.":"Route opgenomen • "+routes.points()+" punten in totaal","info");
             }
             case "routeErase" -> {
                 var d=o.get("dim").getAsString();
@@ -532,7 +539,7 @@ public final class AutoPilot implements ClientModInitializer {
         s.put("returning",rejoin.pending());s.put("attempts",rejoin.attempts());s.put("loading",loading>0);
         s.put("persistent",profile!=null);s.put("session",session); s.put("online",online); s.put("running",running);
         s.put("chunks",atlas.visible());s.put("cached",atlas.remembered());
-        s.put("stations",stations);s.put("routePoints",routes.points());s.put("routeVersion",routes.version);
+        s.put("stations",stations);s.put("routePoints",routes.points());s.put("routeVersion",routes.version);s.put("recording",recording);
         if(routes.version!=sentRoutes && web.watching() && System.nanoTime()-routesAt>4_000_000_000L){
             web.routes(Map.of("version",routes.version,"dims",routes.export()));sentRoutes=routes.version;routesAt=System.nanoTime();} s.put("terrain",Job.TERRAIN); s.put("baritone",walker!=null); s.put("note",note); s.put("queue",queue);
         s.put("log",lines); s.put("completed",completed); s.put("materials",Job.MATERIALS); s.put("blocks",blocks()); s.put("proofBlocks",Proof.blocks()); s.put("spheres",spheres); s.put("sphereId",sphereId);

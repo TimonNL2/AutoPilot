@@ -4,6 +4,16 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-20 • 0.7.7 • Routes zelf opnemen, kaart met chunks
+
+- Status: KLAAR, nog niet in-game getest.
+- Op wens van timon: automatisch leren is vervangen door opnemen op verzoek, omdat het leren ook doodlopende stukken vastlegde. Actie `routeRecord {on}` en knop "Route opnemen" op het tabblad Routes. Het opnemen geldt per sessie en alleen zonder lopende taak.
+- Het routebestand heeft nu `manual:true`. Oude, automatisch geleerde bestanden worden genegeerd.
+- `Routes.find()`: hij stapt in binnen 64 blokken en stapt uit bij het punt dat het dichtst bij het doel ligt, binnen min(96, afstand/2).
+- De kaart tekent de chunks van `atlas.overview` (de laag op spelershoogte) onder de routes, en de routes hebben een donkere rand.
+- Test: `java Build.java`, 185 controles geslaagd. JS-syntaxis gecontroleerd, en de kaart met testdata gerenderd in headless Edge.
+
+
 ## 2026-12-20 • 0.7.6 • Reizen stopt niet meer aan de rand van geladen chunks
 
 - Status: KLAAR, nog niet in-game getest.

@@ -38,8 +38,7 @@ $('fly').onchange=$('flightSpeed').onchange=async()=>{
 };
 $('cruise').onchange=()=>run('travelSettings',{cruise:Number($('cruise').value)},'Kruissnelheid aangepast');
 $('reconnect').onchange=()=>run('travelSettings',{reconnect:$('reconnect').checked},'Verbindingsinstelling aangepast');
-$('learn').onchange=()=>run('travelSettings',{learn:$('learn').checked},'Routes leren aangepast');
-$('forgetRoutes').onclick=()=>{if(confirm('Alle geleerde routes wissen?'))run('travelSettings',{forgetRoutes:true},'Routes gewist');};
+
 $('depotCount').add(new Option('Auto · 1–8','auto'));
 for(let n=1;n<=8;n++)$('depotCount').add(new Option(String(n),n));
 $('depotCount').value='auto';
@@ -279,8 +278,7 @@ function refreshLocations(s){
  $('cruise').disabled=false;
  $('reconnect').checked=st.reconnect&&s.persistent;
  $('reconnect').disabled=!s.persistent;
- $('learn').checked=st.learn;
- put('routeState',st.learn?(s.routePoints||0)+' routepunten bewaard':'Routes leren staat uit · '+(s.routePoints||0)+' punten bewaard');
+ put('routeRecord',s.recording?'■ Opname stoppen':'● Route opnemen');$('routeRecord').classList.toggle('rec',!!s.recording);
  put('rejoinHint',s.persistent?'Na een kick of verbindingsfout probeert de bot tijdens een taak opnieuw in te loggen op dezelfde server. Houd Minecraft open. Kies Noodstop om te annuleren.':'Deze optie is beschikbaar op een multiplayerserver. In singleplayer blijft de wachtrij in deze wereld.');
  put('rejoinState',!s.persistent?'Singleplayer':st.reconnect?'Eerste poging na 5 s · maximaal 5 pogingen':'Automatisch verbinden staat uit');
  $('flightSpeed').value=String(st.flySpeed);
@@ -405,11 +403,25 @@ function drawRoutes(){
  for(let x=Math.ceil(x0/step)*step;x<=x1;x+=step){const [sx]=toScreen(x,0);rctx.moveTo(sx,0);rctx.lineTo(sx,h)}
  for(let z=Math.ceil(z0/step)*step;z<=z1;z+=step){const [,sy]=toScreen(0,z);rctx.moveTo(0,sy);rctx.lineTo(w,sy)}
  rctx.stroke();
+ const ov=state?.overview;
+ if(ov&&state.dim===$('routeDim').value){
+  const cs=4*routeView.scale;
+  for(const t of ov.tiles)for(let i=0;i<16;i++){
+   const wx=t.x*16+(i%4)*4,wz=t.z*16+((i/4)|0)*4,[sx,sy]=toScreen(wx,wz);
+   if(sx>w||sy>h||sx+cs<0||sy+cs<0)continue;
+   rctx.globalAlpha=t.loaded?.85:.45;rctx.fillStyle=colors[+t.cells[i]]||'#000';rctx.fillRect(sx,sy,cs+.5,cs+.5);
+  }
+  rctx.globalAlpha=1;
+ }
  let n=0;
  if(g&&g.n.length){
   const nd=g.n,ed=g.e;n=nd.length/3;let lo=1e9,hi=-1e9;
   for(let i=1;i<nd.length;i+=3){lo=Math.min(lo,nd[i]);hi=Math.max(hi,nd[i])}
-  rctx.lineWidth=Math.max(1.5,Math.min(4,routeView.scale));rctx.lineCap='round';
+  const lw=Math.max(2,Math.min(5,routeView.scale*1.5));rctx.lineCap='round';
+  // Dark outline first, so routes stand out on the terrain.
+  rctx.strokeStyle='#0b0f0d';rctx.lineWidth=lw+3;rctx.beginPath();
+  for(let i=0;i<ed.length;i+=2){const a=ed[i]*3,b=ed[i+1]*3,[ax,ay]=toScreen(nd[a],nd[a+2]),[bx,by]=toScreen(nd[b],nd[b+2]);rctx.moveTo(ax,ay);rctx.lineTo(bx,by)}
+  rctx.stroke();rctx.lineWidth=lw;
   for(let i=0;i<ed.length;i+=2){
    const a=ed[i]*3,b=ed[i+1]*3,[ax,ay]=toScreen(nd[a],nd[a+2]),[bx,by]=toScreen(nd[b],nd[b+2]);
    if(Math.max(ax,bx)<0||Math.min(ax,bx)>w||Math.max(ay,by)<0||Math.min(ay,by)>h)continue;
@@ -457,6 +469,7 @@ rmap.onwheel=e=>{
  drawRoutes();
 };
 $('routeDim').onchange=()=>{routeFollow=state?.dim===$('routeDim').value;drawRoutes()};
+$('routeRecord').onclick=()=>run('routeRecord',{on:!state?.recording},state?.recording?'Opname gestopt':'Opname gestart · vlieg nu zelf de route');
 $('routeHome').onclick=()=>{if(state?.dim)$('routeDim').value=state.dim;routeFollow=true;drawRoutes()};
 setInterval(()=>{if(!$('routes').hidden){loadRoutes(false);drawRoutes()}},1000);
 
