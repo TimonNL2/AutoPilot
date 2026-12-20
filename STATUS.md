@@ -4,6 +4,15 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-20 • 0.7.3 • Om forten, bastions en spawners heen reizen
+
+- Status: KLAAR, nog niet in-game getest.
+- Een clientmod kan structuren niet opvragen. Daarom telt `Atlas.index()` per geladen chunk de typische blokken: nether bricks (blok, hek, trap), polished blackstone bricks (ook cracked, trap, muur), gilded en chiseled blackstone, en spawners. Vanaf 24 punten (een spawner telt 24) is de chunk gevaarlijk.
+- `Atlas.risky()` kijkt naar die chunk en de 8 chunks eromheen. A* rekent er 25 extra per stap, behalve binnen 40 blokken van het doel.
+- Let op: eigen bouwwerken van nether bricks of blackstone bricks gelden ook als gevaarlijk.
+- Test: `java Build.java`, 179 controles geslaagd.
+
+
 ## 2026-12-20 • 0.7.2 • Repareren bij een guardian-farm
 
 - Status: KLAAR, nog niet in-game getest.

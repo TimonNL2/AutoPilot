@@ -203,7 +203,8 @@ final class Flight implements Walker {
                 if(!seen.add(p) || !passable(p)) continue;
                 // Slightly prefer open space over hugging walls and floors.
                 // Digging is allowed but costs much more than flying around.
-                int extra=(snug(p)?1:0)+12*solid(p)+(hugs(p)?4:0)+lava(p)+(nether?band(p.getY()):0);
+                int extra=(snug(p)?1:0)+12*solid(p)+(hugs(p)?4:0)+lava(p)+(nether?band(p.getY()):0)
+                    +(dist(p)>40 && atlas.risky(mc.level,p)?25:0);
                 open.add(new Node(p,n,n.cost+2+extra,2*dist(p)));
             }
         }
