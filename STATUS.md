@@ -1,0 +1,20 @@
+# AutoPilot · actuele overdracht
+
+Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
+
+<!-- VOORTGANG -->
+## 2026-12-20 · BEZIG · Project overdraagbaar maken
+
+- **Door** Codex op `main`
+- **Doel en stand** De gebruiker wil tijdens een taak tussen Codex en Claude kunnen wisselen. De geteste mod, bouwbestanden en handleiding zijn verzameld voor een eigen openbare repository. De spelcode blijft gelijk aan versie 0.4.0.
+- **Bestanden** `src/`, `Build.java`, `downloads/0.4.0/`, `LEESMIJ.md`, `TESTVERSLAG.md`
+- **Controle** Alle bronnen zijn byte voor byte vergeleken met het geteste 0.4.0-pakket. De oorspronkelijke JAR staat met de SHA-256-controlesom in de downloadmap.
+- **Volgende stap** Voeg de werkwijze, architectuur en testinstructies toe. Test de overdracht en controleer de build in een aparte kopie. Verifieer na publiceren de branch en de download.
+
+## 2026-12-20 · KLAAR · Vloeiend graven en hervatten in 0.4.0
+
+- **Door** Codex
+- **Doel en stand** De speler liep per blok vast en verloor na een kick de wachtrij. De bot beweegt nu over vrijgemaakte stroken terwijl hij hakt, verzamelt onderweg, kiest effectief gereedschap en kan een lopende taak binnen dezelfde Minecraft-sessie hervatten. Het dashboard toont snelheid en opgepakte items.
+- **Bestanden** `Work.java`, `Strip.java`, `Steering.java`, `Flight.java`, `Rejoin.java`, `Supplies.java`, `AutoPilot.java`, `assets/autopilot/web/`
+- **Controle** 163 buildcontroles. In de vlakke proef met 30 nether bricks ging de tijd van 43,66 naar 13,13 seconden inclusief ophalen. Op een platform met open randen kwamen 105 van 108 items binnen. In de multiplayerproef onderbrak de host de verbinding na 3 van 15 blokken. Na terugkeer lagen alle 15 items in de kist en werd de volgende taak uitgevoerd.
+- **Volgende stap** Zie [testverslag](TESTVERSLAG.md) en [open punten](docs/ROADMAP.md). De resultaten zijn lokale metingen. Er is nog geen meting van 0.4.0 op de eigen server van de speler.
