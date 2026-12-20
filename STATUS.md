@@ -3,6 +3,17 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+
+## 2026-12-20 • 0.6.6 • Repareren bij XP-farm, automatisch eten, soul sand
+
+- Status: KLAAR, nog niet in-game getest.
+- Lage duurzaamheid tijdens tunnelgraven onderweg leidt nu ook naar de XP-farm; de route wordt dan afgebroken in plaats van doorgelopen. Onderweg blijft de versleten Mending-tool bruikbaar zonder de terugkeerplek te overschrijven.
+- Bij de farm repareert hij alle versleten Mending-items (vanaf 20% slijtage) voor hij terugkeert. Andere dimensie gaat via het geregistreerde portaal.
+- Nieuw: `Meal` eet automatisch veilig eten bij honger ≤ 14 of gezondheid < 14; de taak wacht zolang.
+- Soul sand, modder en slabs: `Flight.feet()` bepaalt de echte cel van het lichaam. Lopen en vliegen stappen nu omhoog naar een hoger vol blok.
+- Test: `java Build.java`, 178 controles geslaagd.
+- Volgende stap: in-game testen van portaalreis naar de XP-farm, eten en opstappen vanaf soul sand.
+
 ## 2026-12-20 17:15:00 UTC · BEZIG · Menu's en plaatsen bij kisten
 
 - **Door** Claude op `laag-voor-laag`

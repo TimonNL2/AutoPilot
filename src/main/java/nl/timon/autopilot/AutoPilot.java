@@ -45,6 +45,7 @@ public final class AutoPilot implements ClientModInitializer {
     private Object connection;
     private net.minecraft.client.multiplayer.ServerData lastServer;
     private final Rejoin rejoin=new Rejoin();
+    private final Meal meal=new Meal(x->log(x,"info"));
     private int retry,loading;
     private boolean transitioning(){return active!=null && active.inPortal() || loading>0;}
     private boolean blocked(Minecraft c) {
@@ -136,6 +137,7 @@ public final class AutoPilot implements ClientModInitializer {
         return c.hitResult instanceof BlockHitResult hit && hit.getType()==HitResult.Type.BLOCK ? hit.getBlockPos():null;
     }
     private void release() {
+        try { meal.stop(Minecraft.getInstance()); } catch(RuntimeException|LinkageError ignored) {}
         try { if(active!=null) active.suspend(); }
         catch(RuntimeException|LinkageError ex) { LOG.warn("Taak afbreken",ex); }
     }
@@ -283,9 +285,9 @@ public final class AutoPilot implements ClientModInitializer {
         if(running) {
             if(owner.getHealth()<=6 || owner.isInLava() || owner.isUnderWater())
                 reset("Noodstop wegens direct levensgevaar.");
-            else if(blocked(c) || owner.isPassenger() || owner.isUsingItem())
+            else if(blocked(c) || owner.isPassenger() || owner.isUsingItem() && !meal.busy())
                 pause("Sluit het menu en ga vrij staan. Hervat daarna.");
-            else if(c.options.keyAttack.isDown() || c.options.keyUse.isDown())
+            else if(c.options.keyAttack.isDown() || c.options.keyUse.isDown() && !meal.busy())
                 pause("Handmatige invoer. Taak gepauzeerd.");
         }
         boolean landing=flight.landing();
@@ -465,7 +467,9 @@ public final class AutoPilot implements ClientModInitializer {
                         active=new Work(c,walker,flight,stations,queue.getFirst().job,queue.getFirst().dim,x->log(x,"info"),atlas,()->Profile.save(profile,stations));
                         log("Gestart • "+active.job.title(),"info");
                     }
-                    boolean finished=active.tick();
+                    boolean eating=meal.tick(c);
+                    if(eating)active.meal();
+                    boolean finished=!eating && active.tick();
                     if(active.survey!=null) survey=active.survey;
                     if(finished) {
                         int skipped=active.skipped(),lost=active.ignored();

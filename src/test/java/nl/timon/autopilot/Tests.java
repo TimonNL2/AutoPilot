@@ -17,6 +17,11 @@ public class Tests {
         try {Job.parse(o,-64,319);throw new AssertionError("Onverwacht geaccepteerd: "+o);}
         catch(IllegalArgumentException expected){checks++;}
     }
+    static void meals(){
+        ok(Meal.hungry(14,20f) && !Meal.hungry(15,20f) && Meal.hungry(19,10f) && !Meal.hungry(20,5f));
+        ok(Meal.safe("cooked_beef") && Meal.safe("bread") && !Meal.safe("rotten_flesh") && !Meal.safe("chorus_fruit")
+            && !Meal.safe("enchanted_golden_apple") && !Meal.safe("chicken"));
+    }
     static void flight(){
         var m=new FlightMotion();
         double y=81.25, excursion=0;
@@ -246,6 +251,6 @@ public class Tests {
         }
     }
     public static void main(String[] args) throws Exception {
-        jobs();plans();flight();cruiseAndRejoin();miningRoute();access();http();System.out.println(checks+" controles geslaagd.");
+        jobs();plans();meals();flight();cruiseAndRejoin();miningRoute();access();http();System.out.println(checks+" controles geslaagd.");
     }
 }

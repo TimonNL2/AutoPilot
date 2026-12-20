@@ -131,6 +131,8 @@ final class Work {
         if(goals!=null && walker!=null) walker.stop();
         goals=null; stationary=travelTicks=0;steps.clear();
     }
+    /** Hand the main hand to the meal for a moment. */
+    void meal(){stopDigging();hold=0;if(stations.fly)flight.control();}
     void suspend() {
         clock=0;
         try {
@@ -202,12 +204,12 @@ final class Work {
         check(!candidates.isEmpty(),"Geen veilige werkplek gevonden. Ga zelf dichterbij.");
         goals=candidates;steps.clear();
         travelTicks=stationary=0;
-        lastFeet=mc.player.blockPosition();
+        lastFeet=Flight.feet(mc.player);
         walker.begin(goals);
         if(walker==flight)flight.drive();
     }
     private boolean arrived() {
-        BlockPos here=mc.player.blockPosition();
+        BlockPos here=Flight.feet(mc.player);
         boolean reached=walker==flight ? flight.drive() : goals.contains(here) && mc.player.onGround();
         if (reached) {
             walker.stop(); goals=null;
@@ -339,7 +341,7 @@ final class Work {
                 && state(f.below()).getBlock()!=Blocks.MAGMA_BLOCK;
     }
     private void relocate(List<BlockPos> remaining) {
-        visited.add(mc.player.blockPosition());
+        visited.add(Flight.feet(mc.player));
         if(mining && (visited.size()>4 || (!stations.fly && ground==null))) {skip(remaining.getFirst(),"buiten bereik");return;}
         check(visited.size()<=5, "Geen bereikbare werkplek. Kies een andere positie.");
         walker=stations.fly?flight:ground;
@@ -362,7 +364,7 @@ final class Work {
         // Score positions once. Avoid a one-block move for every column:
         // prefer spots with multiple visible neighbours within tool reach.
         if(mining && stations.fly){
-            BlockPos start=mc.player.blockPosition();
+            BlockPos start=Flight.feet(mc.player);
             var cells=new ArrayList<>(candidates);
             cells.sort(Comparator.comparingDouble(t->t.distSqr(start)));
             BlockPos best=cells.getFirst();
@@ -385,7 +387,7 @@ final class Work {
                 if(score<min){min=score;best=cell;}
             }
             beginWalk(List.of(best));
-        }else beginWalk(candidates.stream().sorted(Comparator.comparingDouble(t->t.distSqr(mc.player.blockPosition()))).limit(10).toList());
+        }else beginWalk(candidates.stream().sorted(Comparator.comparingDouble(t->t.distSqr(Flight.feet(mc.player)))).limit(10).toList());
     }
     private boolean safeToRemoveExceptFeet(BlockPos p) {
         for(Direction d:Direction.values()) {
@@ -464,7 +466,7 @@ final class Work {
         if(!waitingGate) {
             crossing=wanted;
             flight.gate(door);
-            if(!mc.player.blockPosition().equals(door)){beginWalk(List.of(door));return true;}
+            if(!Flight.feet(mc.player).equals(door)){beginWalk(List.of(door));return true;}
             waitingGate=true;portalTicks=0;
         }
         info="In portaal naar "+wanted;
@@ -484,7 +486,7 @@ final class Work {
                 settlingDrop=true;continue;
             }
             if(item.isInLava() || item.isOnFire() || !item.onGround() || item.isInWater()
-                    || state(p.below()).getBlock()==Blocks.MAGMA_BLOCK || !canStand(p) && !p.equals(mc.player.blockPosition())){
+                    || state(p.below()).getBlock()==Blocks.MAGMA_BLOCK || !canStand(p) && !p.equals(Flight.feet(mc.player))){
                 if(lost.add(item.getId())) lostDrops++;
                 continue;
             }
@@ -493,7 +495,7 @@ final class Work {
         }
         if(closest==null)return settlingDrop;
         dropId=closest.getId();pickupPos=closest.blockPosition();pickupWait=0;collecting=true;
-        if(!mc.player.blockPosition().equals(pickupPos)) beginWalk(List.of(pickupPos));
+        if(!Flight.feet(mc.player).equals(pickupPos)) beginWalk(List.of(pickupPos));
         return true;
     }
     private boolean dropTick(){
@@ -510,7 +512,7 @@ final class Work {
     boolean recover(String reason){
         if(!mining && !storage)return false;
         clearRoute();stopDigging();
-        if(!inPortal() && exit==null && supplies.canResume(Stations.dim(mc),mc.player.blockPosition()))return true;
+        if(!inPortal() && exit==null && supplies.canResume(Stations.dim(mc),Flight.feet(mc.player)))return true;
         if(depot!=null && !depot.done() && depot.fail(reason)){
             crossing=null;waitingGate=false;return true;
         }
@@ -600,7 +602,7 @@ final class Work {
         for(var b:BlockPos.betweenClosed(first,first.offset(survey.width-1,0,survey.depth-1))){
             if(!mc.level.hasChunkAt(b) || unfilled.contains(b) || !state(b).getFluidState().is(FluidTags.WATER) || !fillable(b)
                 || box.intersects(new AABB(b)))continue;
-            double d=b.distSqr(mc.player.blockPosition());
+            double d=b.distSqr(Flight.feet(mc.player));
             if(d<near){near=d;best=b.immutable();}
         }
         return best;
@@ -664,7 +666,7 @@ final class Work {
                 if(fillHit(Vec3.atBottomCenterOf(t).add(0,1.62,0),q)!=null)spots.add(t.immutable());
             }
             if(spots.isEmpty() || !stations.fly && ground==null){giveUp(q,"geen plek om te plaatsen");return true;}
-            var here=mc.player.blockPosition();
+            var here=Flight.feet(mc.player);
             spots.sort(Comparator.comparingDouble(t->t.distSqr(here)));
             beginWalk(spots.subList(0,Math.min(10,spots.size())));
             return true;
@@ -780,7 +782,7 @@ final class Work {
         stationary=0;travelTicks=Math.max(0,travelTicks-1);
         if(state(b).isAir()){stopDigging();hold=0;return;}
         check(diggable(b),"Tunnel geblokkeerd bij "+b.toShortString()+". Dit blok mag niet weg.");
-        if(hold==0 && !supplies.equip(b))return;
+        if(hold==0 && !supplies.equip(b)){if(supplies.busy())clearRoute();return;}
         Vec3 eye=mc.player.getEyePosition();
         BlockHitResult hit=line(eye,Vec3.atCenterOf(b),b,null);
         for(Direction d:Direction.values()){
@@ -817,7 +819,7 @@ final class Work {
                 if(!proof.unloaded.isEmpty() && proofPasses<6){
                     // Fly towards the centre so more of the sphere loads.
                     var c=pos(job.a());proof=null;
-                    if(mc.player.blockPosition().distSqr(c)>64 && flight.safe(c)){beginWalk(List.of(c));}
+                    if(Flight.feet(mc.player).distSqr(c)>64 && flight.safe(c)){beginWalk(List.of(c));}
                     return false;
                 }
                 log.accept("Spawnproof klaar • "+done+" geplaatst • "+proofFailed.size()+" overgeslagen");
@@ -835,7 +837,7 @@ final class Work {
                 flight.dig(null);
                 return true;
             }
-            var here=mc.player.blockPosition();BlockPos best=null;double near=Double.MAX_VALUE;
+            var here=Flight.feet(mc.player);BlockPos best=null;double near=Double.MAX_VALUE;
             for(var p:proofTodo){double d=p.distSqr(here);if(d<near){near=d;best=p;}}
             spot=best;placeWait=0;
         }
@@ -860,7 +862,7 @@ final class Work {
                 if(coverHit(Vec3.atBottomCenterOf(t).add(0,1.62,0),s)!=null)spots.add(t.immutable());
             }
             if(spots.isEmpty()){dropSpot(s,"geen plek om te staan");return false;}
-            var here=mc.player.blockPosition();
+            var here=Flight.feet(mc.player);
             spots.sort(Comparator.comparingDouble(t->t.distSqr(here)));
             beginWalk(spots.subList(0,Math.min(10,spots.size())));
             return false;
@@ -898,7 +900,7 @@ final class Work {
     /** True while fetching cover blocks. Only chests marked Bron AAN are used. */
     private boolean restockTick(){
         if(restock==null){
-            var here=mc.player.blockPosition();
+            var here=Flight.feet(mc.player);
             restock=stations.chests.stream().filter(b->b.source() && b.dim().equals(dimension) && !restockTried.contains(b))
                 .min(Comparator.comparingDouble(b->pos(b.stand()).distSqr(here))).orElse(null);
             if(restock==null)return false;
@@ -907,7 +909,7 @@ final class Work {
         }
         if(restockStage==0){
             var stand=pos(restock.stand());
-            if(!mc.player.blockPosition().equals(stand)){info="Naar de bron voor "+job.block();beginWalk(List.of(stand));return true;}
+            if(!Flight.feet(mc.player).equals(stand)){info="Naar de bron voor "+job.block();beginWalk(List.of(stand));return true;}
             check(stations.valid(mc,restock) && restock.source(),"Bron gewijzigd of uitgezet.");
             flight.stop();
             Containers.open(mc,pos(restock.box()));
@@ -970,7 +972,7 @@ final class Work {
             if(slot<0 || mc.player.getInventory().getFreeSlot()<0)return false;
             Vec3 eye=mc.player.getEyePosition();
             BlockHitResult hit=null;BlockPos at=null;
-            for(var c:BlockPos.betweenClosed(mc.player.blockPosition().offset(-2,-1,-2),mc.player.blockPosition().offset(2,1,2))){
+            for(var c:BlockPos.betweenClosed(Flight.feet(mc.player).offset(-2,-1,-2),Flight.feet(mc.player).offset(2,1,2))){
                 if((hit=boxHit(eye,c))!=null){at=c.immutable();break;}
             }
             if(at==null)return false;
@@ -1041,7 +1043,7 @@ final class Work {
     private boolean descend(){
         if(!stations.fly || previousBlock==null || previousBlock.getY()!=standY() ||
                 mc.player.getY()<standY()+.8 || mc.player.getY()>standY()+1.6 ||
-                mc.player.blockPosition().distSqr(previousBlock)>10 || !flight.floorAt(previousBlock)
+                Flight.feet(mc.player).distSqr(previousBlock)>10 || !flight.floorAt(previousBlock)
                 || visited.contains(previousBlock))return false;
         // A newly cleared cell becomes the work floor for the rest of the row.
         visited.add(previousBlock);
@@ -1073,26 +1075,26 @@ final class Work {
         }
         if(returnPoint!=null){
             var back=returnPoint;
-            if(back.distSqr(mc.player.blockPosition())<=4 || !stations.fly
+            if(back.distSqr(Flight.feet(mc.player))<=4 || !stations.fly
                 || mc.level.hasChunkAt(back) && !flight.safe(back))returnPoint=null;
             else {beginWalk(List.of(back));return false;}
         }
         if(exit!=null) {
-            check(exit.distSqr(mc.player.blockPosition())<256,"Aankomst wijkt af van het gekoppelde portaal.");
-            if(!exit.equals(mc.player.blockPosition())) {flight.gate(exit);beginWalk(List.of(exit));return false;}
+            check(exit.distSqr(Flight.feet(mc.player))<256,"Aankomst wijkt af van het gekoppelde portaal.");
+            if(!exit.equals(Flight.feet(mc.player))) {flight.gate(exit);beginWalk(List.of(exit));return false;}
             exit=null;flight.stop();
         }
         if(supplies!=null && supplies.busy()) {
             steps.clear();
             if(relocateDimension(supplies.dim()))return false;
             BlockPos p=supplies.destination();
-            if(p!=null && !p.equals(mc.player.blockPosition())) {beginWalk(List.of(p));return false;}
+            if(p!=null && !p.equals(Flight.feet(mc.player))) {beginWalk(List.of(p));return false;}
             supplies.atStation(); info=supplies.info; return false;
         }
         if(depot!=null && !depot.done() && depot.started()){
             if(relocateDimension(depot.dimension()))return false;
             BlockPos p=depot.target();
-            if(p!=null && !p.equals(mc.player.blockPosition())){beginWalk(List.of(p));return false;}
+            if(p!=null && !p.equals(Flight.feet(mc.player))){beginWalk(List.of(p));return false;}
             depot.tick();info=depot.info;
             if(storage)done=depot.placed();
             return false;
@@ -1103,7 +1105,7 @@ final class Work {
         if(job.type()==Job.Kind.WALK) {
             BlockPos p=pos(job.a());
             check(mc.level.getWorldBorder().isWithinBounds(p),"Doel buiten de wereldgrens.");
-            if(mc.player.blockPosition().equals(p)) return true;
+            if(Flight.feet(mc.player).equals(p)) return true;
             beginWalk(List.of(p));return false;
         }
         if(!scanned){
@@ -1113,7 +1115,7 @@ final class Work {
             if(!mc.level.hasChunkAt(a)||!mc.level.hasChunkAt(b)){
                 check(stations.fly,"Ga dichterbij of zet vliegen aan.");
                 var dest=new BlockPos((a.getX()+b.getX())/2,mc.player.getBlockY(),(a.getZ()+b.getZ())/2);
-                if(mc.player.blockPosition().distSqr(dest)>64) {
+                if(Flight.feet(mc.player).distSqr(dest)>64) {
                     var v=Vec3.atBottomCenterOf(dest).subtract(mc.player.position());
                     beginWalk(List.of(BlockPos.containing(mc.player.position().add(v.normalize().scale(Math.min(24,v.length()))))));
                     return false;

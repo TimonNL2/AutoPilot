@@ -116,7 +116,7 @@ final class Supplies {
             return (Stations.dim(mc).equals(b.dim())?0:100)+(b.shulker()?0:40)
                 +(local.contains(b)?0:10)+kind;
         }));
-        returnDim=Stations.dim(mc); box=0; transferred=0; back=mc.player.blockPosition(); phase=Phase.STORAGE;
+        returnDim=Stations.dim(mc); box=0; transferred=0; back=Flight.feet(mc.player); phase=Phase.STORAGE;
         log.accept("Naar opslag • "+free()+" vrije plekken");
         return true;
     }
@@ -189,10 +189,14 @@ final class Supplies {
         if(best>=0) {
             inv().setSelectedSlot(toHotbar(best)); return true;
         }
+        if(repair>=0 && phase!=Phase.WORK) {
+            // Already on the way to storage or the XP farm: keep digging the route with it.
+            inv().setSelectedSlot(toHotbar(repair)); return true;
+        }
         if(repair>=0) {
             require(stations.farm!=null,"Gereedschap bijna stuk. Registreer een XP-plek of pak een reservetool.");
             toolSlot=toHotbar(repair); tool=item(toolSlot).getItem(); wear=item(toolSlot).getDamageValue();
-            returnDim=Stations.dim(mc); back=mc.player.blockPosition(); phase=Phase.REPAIR; ticks=hitDelay=0;
+            returnDim=Stations.dim(mc); back=Flight.feet(mc.player); phase=Phase.REPAIR; ticks=hitDelay=0;
             log.accept("Naar XP-farm • "+item(toolSlot).getHoverName().getString());
             return false;
         }
@@ -285,7 +289,18 @@ final class Supplies {
             if(swapped) {
                 swap(toolSlot,40); swapped=false;
             }
-            phase=Phase.RETURN;ticks=0;log.accept("Gerepareerd • "+percent+"%");return;
+            log.accept("Gerepareerd • "+item(toolSlot).getHoverName().getString());
+            int next=-1;
+            for(int i=0;i<36;i++){
+                var s=item(i);
+                if(i!=toolSlot && s.isDamageableItem() && mend(s) && s.getDamageValue()*100>=s.getMaxDamage()*20){next=i;break;}
+            }
+            if(next>=0){
+                // Mend every worn Mending item while standing at the farm.
+                toolSlot=toHotbar(next);tool=item(toolSlot).getItem();wear=item(toolSlot).getDamageValue();ticks=0;
+                log.accept("Ook repareren • "+item(toolSlot).getHoverName().getString());return;
+            }
+            phase=Phase.RETURN;ticks=0;return;
         }
         require(++ticks<=20*120,"Twee minuten zonder reparatie. Controleer de XP-plek en Mending.");
         if(ticks<8 || --hitDelay>0 || player.getAttackStrengthScale(0)<.99f) return;

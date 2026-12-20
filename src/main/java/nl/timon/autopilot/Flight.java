@@ -50,6 +50,15 @@ final class Flight implements Walker {
         target=goals.getFirst();blocked=stuck=0;path.clear();velocity=Vec3.ZERO;previous=null;
         control();
     }
+    /** The cell the body stands in. On soul sand, mud, slabs or a path the
+     *  feet are inside the floor block's cell, which is not where the body is. */
+    static BlockPos feet(net.minecraft.world.entity.Entity p){
+        BlockPos b=p.blockPosition();
+        var level=p.level();
+        var shape=level.getBlockState(b).getCollisionShape(level,b);
+        if(!shape.isEmpty() && p.getY()-b.getY()>=shape.max(Direction.Axis.Y)-.01)return b.above();
+        return b;
+    }
     static boolean supported(Minecraft c){
         return c.player.onGround() || !room(c,-.006);
     }
@@ -262,16 +271,25 @@ final class Flight implements Walker {
         if(Math.abs(delta.y)>.55 || length>4.5)return false;
         if(length<.035)return true;
         double pace=Steering.pace(length,cruise);
-        var move=new Vec3(delta.x*pace/length,0,delta.z*pace/length);
+        // From soul sand, mud or a slab up onto a full block: lift a little
+        // while stepping, otherwise the edge of the higher floor blocks us.
+        double rise=delta.y>.01?delta.y+.02:0;
+        var move=new Vec3(delta.x*pace/length,rise,delta.z*pace/length);
+        var up=here.add(0,rise,0);
         var next=here.add(move);
-        if(!clear(here,next) || !floorAt(BlockPos.containing(next)))return false;
-        var body=mc.player.getBoundingBox().expandTowards(move).deflate(.0001);
+        if(rise>0 && !clear(here,up) || !clear(up,next) || !floorAt(BlockPos.containing(next.add(0,.5,0))))return false;
+        var body=mc.player.getBoundingBox().move(0,rise,0).expandTowards(move.x,0,move.z).deflate(.0001);
         if(!mc.level.noBlockCollision(mc.player,body))return false;
         walking=true;
         mc.player.setDeltaMovement(move);
         return true;
     }
     private Vec3 waypoint(Vec3 here){
+        BlockPos stand=feet(mc.player);
+        if(stand.getY()>here.y+.001){
+            var top=new Vec3(here.x,stand.getY()+.001,here.z);
+            if(clear(here,top))here=top;
+        }
         Vec3 end=Vec3.atBottomCenterOf(target);
         double length=here.distanceTo(end);
         Vec3 ahead=length<=16 ? end : here.lerp(end,16.0/length);
@@ -284,7 +302,7 @@ final class Flight implements Walker {
         }
         while(!path.isEmpty() && here.distanceToSqr(Vec3.atBottomCenterOf(path.peekFirst()))<.008)
             path.removeFirst();
-        if(path.isEmpty())plan(mc.player.blockPosition());
+        if(path.isEmpty())plan(feet(mc.player));
         obstacle=null;
         if(dig!=null && !path.isEmpty()){
             // The next cell of a tunnel still has a block in it: let the task
@@ -310,7 +328,7 @@ final class Flight implements Walker {
         }
         // A door or lid may be moving, or the previous target was at an edge.
         path.clear();
-        Vec3 center=Vec3.atBottomCenterOf(mc.player.blockPosition());
+        Vec3 center=Vec3.atBottomCenterOf(feet(mc.player));
         if(here.distanceToSqr(center)>.001 && clear(here,center))return center;
         return null;
     }
@@ -322,8 +340,8 @@ final class Flight implements Walker {
         // floor. Even a small gap would cause the airborne mining penalty.
         double flat=(here.x-end.x)*(here.x-end.x)+(here.z-end.z)*(here.z-end.z);
         if(flat<.005 && here.y>=end.y-.55 && here.y<=end.y+.05 && supported(mc)
-                && (player.blockPosition().equals(target) || player.blockPosition().equals(target.below())))return true;
-        if(here.distanceToSqr(end)<.005 && player.blockPosition().equals(target)){
+                && (feet(player).equals(target) || feet(player).equals(target.below())))return true;
+        if(here.distanceToSqr(end)<.005 && feet(player).equals(target)){
             if(!floorAt(target) || supported(mc))return true;
             // Small velocities may be rounded away by vanilla. Let normal
             // collision handling settle the last fraction onto the known floor.
@@ -335,7 +353,7 @@ final class Flight implements Walker {
         if(goal==null && obstacle!=null){velocity=Vec3.ZERO;player.setDeltaMovement(Vec3.ZERO);blocked=0;return false;}
         if(goal==null){
             velocity=Vec3.ZERO;
-            if(++blocked>24)throw new IllegalStateException("Geen vrije doorgang bij "+player.blockPosition().toShortString()+".");
+            if(++blocked>24)throw new IllegalStateException("Geen vrije doorgang bij "+feet(player).toShortString()+".");
             return false;
         }
         Vec3 delta=goal.subtract(here);
@@ -354,8 +372,20 @@ final class Flight implements Walker {
             if(clear(here,next) && clear(next,goal))v=blended;
         }
         if(!mc.level.noBlockCollision(player,player.getBoundingBox().expandTowards(v).deflate(.0001))){
+            // A low step such as soul sand to a full block: rise first.
+            var box=player.getBoundingBox();
+            var flatMove=new Vec3(v.x,0,v.z);
+            for(double up=.15;up<=.61;up+=.15){
+                var raised=box.move(0,up,0).deflate(.0001);
+                if(mc.level.noBlockCollision(player,box.expandTowards(0,up,0).deflate(.0001))
+                        && mc.level.noBlockCollision(player,raised.expandTowards(flatMove))){
+                    velocity=Vec3.ZERO;player.setDeltaMovement(0,Math.min(up,.2),0);
+                    if(++blocked>40) throw new IllegalStateException("Obstakel bij "+feet(player).toShortString()+".");
+                    return false;
+                }
+            }
             path.clear();velocity=Vec3.ZERO;
-            if(++blocked>20) throw new IllegalStateException("Obstakel bij "+player.blockPosition().toShortString()+".");
+            if(++blocked>20) throw new IllegalStateException("Obstakel bij "+feet(player).toShortString()+".");
             return false;
         }
         blocked=0;velocity=v;
