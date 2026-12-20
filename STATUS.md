@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 16:55:00 UTC · BEZIG · Spawnproofen
+
+- **Door** Claude op `laag-voor-laag`
+- **Doel en stand** Testversie 0.6.3. `Work.unpackTick` gebruikt eerst shulkerboxen in de inventory waar het dekblok in zit (via `DataComponents.CONTAINER`): box naast de speler plaatsen op een vaste vloer met lucht erboven (niet in een zone), openen, met shift-klik stapels pakken, sluiten, box breken en oprapen (zo nodig erheen stappen). Pas daarna een bronkist. Bij pauze tijdens het openen wordt de box opnieuw geopend.
+- **Bestanden** `Work.java`, `LEESMIJ.md`, versienummers, `downloads/0.6.3/`
+- **Controle** `java Build.java` met JDK 25.0.5: 176 controles geslaagd. Nog niet in het spel gezien.
+- **Volgende stap** Timon test spawnproofen met de slabs alleen in een shulkerbox in de inventory en controleert dat de box weer terugkomt.
+
 ## 2026-12-20 16:45:00 UTC · BEZIG · Spawnproofen
 
 - **Door** Claude op `laag-voor-laag`

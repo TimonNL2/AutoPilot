@@ -51,7 +51,7 @@ final class Work {
     int skipped(){return skipped.size();}
     int ignored(){return lostDrops;}
     boolean inPortal(){return crossing!=null;}
-    boolean ownsScreen(){return supplies!=null && supplies.ownsScreen() || depot!=null && depot.ownsScreen() || ownsRestock();}
+    boolean ownsScreen(){return supplies!=null && supplies.ownsScreen() || depot!=null && depot.ownsScreen() || ownsRestock() || ownsBox();}
     boolean arrival(String dim){
         if(!dim.equals(crossing) || !waitingGate || !stations.portals.containsKey(dim))return false;
         crossing=null; waitingGate=false; goals=null; flight.stop();
@@ -147,6 +147,7 @@ final class Work {
             if(sequence<0) current=null;
             cooldown=0; visited.clear(); fill=null;
             if(restock!=null){try{endRestock();}catch(RuntimeException ignored){restock=null;}}
+            if(boxStage==2){boxStage=1;boxTicks=0;boxMenu=null;}
         }
     }
     // Only logical task state survives a broken connection. Drop packet
@@ -162,6 +163,7 @@ final class Work {
         current=workStart=lastFeet=pickupPos=null;
         ackTicks=hold=cooldown=settle=pickupWait=layerWait=0;
         lost.clear();visited.clear();fill=null;restock=null;restockMenu=null;restockStage=0;
+        if(boxStage==2){boxStage=1;boxTicks=0;boxMenu=null;}
         verifyLayer=scanned;
         if(!inPortal() && exit==null && job.type()!=Job.Kind.WALK && job.type()!=Job.Kind.WAIT)
             returnPoint=feet.immutable();
@@ -800,6 +802,7 @@ final class Work {
                 return true;
             }
         }
+        if(!proofTodo.isEmpty() && (boxStage>0 || restock==null && coverCount()==0) && unpackTick())return false;
         if(!proofTodo.isEmpty() && (restock!=null || coverCount()==0) && restockTick())return false;
         if(spot==null){
             if(proofTodo.isEmpty()){
@@ -839,7 +842,7 @@ final class Work {
             beginWalk(spots.subList(0,Math.min(10,spots.size())));
             return false;
         }
-        if(coverCount()==0 && restockTick())return false;
+        if(coverCount()==0 && (unpackTick() || restockTick()))return false;
         int slot=coverSlot();
         check(slot>=0,"Geen "+job.block()+" meer en geen bron met dit blok. Nog ongeveer "+proofTodo.size()+" nodig. Vul aan of zet een kist op Bron AAN en hervat.");
         var player=mc.player;
@@ -907,6 +910,103 @@ final class Work {
         if(restockTaken>0){log.accept("Uit bron • "+restockTaken+" × "+job.block());restockTried.clear();}
         endRestock();
         return coverSlot()>=0 || restockTick();
+    }
+    // ---- Cover blocks from a shulker box in the inventory ------------------
+    // Place the box next to the player, take the blocks, break the box and
+    // pick it up again.
+    private BlockPos boxAt;
+    private int boxStage, boxTicks, boxDelay;
+    private net.minecraft.world.inventory.AbstractContainerMenu boxMenu;
+    private boolean ownsBox(){
+        return boxStage==2 && mc.player!=null && mc.player.containerMenu instanceof net.minecraft.world.inventory.ShulkerBoxMenu
+            && (boxMenu==null || boxMenu==mc.player.containerMenu);
+    }
+    private int boxWithCover(){
+        var inv=mc.player.getInventory();
+        for(int i=0;i<36;i++){
+            var st=inv.getItem(i);
+            if(!(st.getItem() instanceof BlockItem bi) || !(bi.getBlock() instanceof ShulkerBoxBlock))continue;
+            var c=st.get(net.minecraft.core.component.DataComponents.CONTAINER);
+            if(c!=null && c.nonEmptyItemCopyStream().anyMatch(x->BuiltInRegistries.ITEM.getKey(x.getItem()).getPath().equals(job.block())))return i;
+        }
+        return -1;
+    }
+    private BlockHitResult boxHit(Vec3 eye,BlockPos c){
+        var floor=c.below();var fs=state(floor);
+        if(!state(c).isAir() || !state(c.above()).isAir() || !fs.isCollisionShapeFullBlock(mc.level,floor) || fs.hasBlockEntity()
+            || inZone(c) || mc.player.getBoundingBox().intersects(new AABB(c)))return null;
+        Vec3 point=new Vec3(floor.getX()+.5,floor.getY()+1,floor.getZ()+.5);
+        if(eye.distanceTo(point)>mc.player.blockInteractionRange()-.3)return null;
+        var hit=mc.level.clip(new ClipContext(eye,point.add(0,-.01,0),ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,mc.player));
+        return hit.getType()==HitResult.Type.BLOCK && hit.getBlockPos().equals(floor) && hit.getDirection()==Direction.UP ? hit : null;
+    }
+    /** True while unpacking. False when there is no box with cover blocks or no room for it. */
+    private boolean unpackTick(){
+        if(boxStage==0){
+            int slot=boxWithCover();
+            if(slot<0 || mc.player.getInventory().getFreeSlot()<0)return false;
+            Vec3 eye=mc.player.getEyePosition();
+            BlockHitResult hit=null;BlockPos at=null;
+            for(var c:BlockPos.betweenClosed(mc.player.blockPosition().offset(-2,-1,-2),mc.player.blockPosition().offset(2,1,2))){
+                if((hit=boxHit(eye,c))!=null){at=c.immutable();break;}
+            }
+            if(at==null)return false;
+            info="Shulkerbox neerzetten";
+            int hot=supplies.toHotbar(slot);
+            mc.player.getInventory().setSelectedSlot(hot);
+            aim(hit.getLocation());
+            if(!aimed(hit.getLocation()))return true;
+            var held=mc.player.getMainHandItem();
+            var result=mc.gameMode.useItemOn(mc.player,InteractionHand.MAIN_HAND,hit);
+            if(!result.consumesAction())return false;
+            mc.player.swing(InteractionHand.MAIN_HAND,held.getAttackAnimation(),false);
+            boxAt=at;boxStage=1;boxTicks=0;return true;
+        }
+        check(++boxTicks<240,"Shulkerbox reageert niet. Pak hem zelf op bij "+(boxAt==null?"?":boxAt.toShortString())+".");
+        if(boxStage==1){
+            info="Shulkerbox openen";
+            if(!(state(boxAt).getBlock() instanceof ShulkerBoxBlock))return true;
+            if(boxTicks<6)return true;
+            Containers.open(mc,boxAt);boxStage=2;boxMenu=null;return true;
+        }
+        if(boxStage==2){
+            info="Spawnproofblokken uit de shulkerbox halen";
+            var menu=mc.player.containerMenu;
+            if(!(menu instanceof net.minecraft.world.inventory.ShulkerBoxMenu) || !AutoPilot.ready(menu))return true;
+            if(boxMenu==null){boxMenu=menu;boxDelay=3;return true;}
+            if(boxDelay>0){boxDelay--;return true;}
+            if(mc.player.getInventory().getFreeSlot()>=0 && coverCount()<proofTodo.size()+16)
+                for(int i=0;i<menu.slots.size()-36;i++){
+                    var st=menu.getSlot(i).getItem();
+                    if(st.isEmpty() || !BuiltInRegistries.ITEM.getKey(st.getItem()).getPath().equals(job.block()))continue;
+                    Containers.click(mc,menu,i,0,net.minecraft.world.inventory.ContainerInput.QUICK_MOVE);
+                    boxDelay=3;boxTicks=0;return true;
+                }
+            mc.player.closeContainer();boxMenu=null;boxStage=3;hold=0;boxTicks=0;return true;
+        }
+        if(boxStage==3){
+            info="Shulkerbox weer oppakken";
+            if(!(state(boxAt).getBlock() instanceof ShulkerBoxBlock)){stopDigging();hold=0;boxStage=4;boxTicks=0;return true;}
+            Vec3 eye=mc.player.getEyePosition();
+            var hit=line(eye,Vec3.atCenterOf(boxAt),boxAt,null);
+            check(hit!=null,"Geen zicht op de shulkerbox bij "+boxAt.toShortString()+".");
+            aim(hit.getLocation());
+            if(!aimed(hit.getLocation()))return true;
+            digging=true;
+            boolean ok=++hold==1 ? mc.gameMode.startDestroyBlock(boxAt,hit.getDirection()) : mc.gameMode.continueDestroyBlock(boxAt,hit.getDirection());
+            check(ok,"Shulkerbox breken lukt niet.");
+            mc.player.swing(InteractionHand.MAIN_HAND,mc.player.getMainHandItem().getAttackAnimation(),false);
+            return true;
+        }
+        // Stage 4: wait for the box to be picked up, step onto it if needed.
+        boolean lying=false;
+        for(var e:mc.level.getEntitiesOfClass(ItemEntity.class,new AABB(boxAt).inflate(2)))
+            if(e.getItem().getItem() instanceof BlockItem bi && bi.getBlock() instanceof ShulkerBoxBlock){lying=true;
+                if(boxTicks>20 && goals==null && flight.safe(e.blockPosition()))beginWalk(List.of(e.blockPosition()));}
+        if(lying && boxTicks<200)return true;
+        check(!lying,"Shulkerbox ligt nog bij "+boxAt.toShortString()+". Pak hem zelf op.");
+        boxStage=0;boxAt=null;
+        return coverCount()>0;
     }
     private void followStrip(){
         if(!mining || !stations.fly || steps.isEmpty() || goals!=null || collecting || inPortal()
