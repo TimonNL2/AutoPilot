@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 13:24:08 UTC · OVERDRACHT · Publicatie op GitHub
+
+- **Door** Codex op `main`
+- **Doel en stand** Project en overdracht zijn compleet in deze kopie. De afgesproken bestemming is de afzonderlijke openbare repository TimonNL2/AutoPilot op main. De andere Minecraft-client blijft ongewijzigd.
+- **Bestanden** Alleen deze voortgangsnotitie
+- **Controle** Nagelopen in een schone clone met de geverifieerde dependencycache. 163 controles, geldige JavaScript-syntaxis, 60 interne links en een byte-identieke JAR. De overdracht tussen twee lokale clones werkt.
+- **Volgende stap** Controleer of de publicatie op TimonNL2/AutoPilot al is voltooid. Bij een bestaande nieuwere versie vanaf GitHub verdergaan. Anders een lege openbare repo vullen en de remote bestanden verifiëren. Start zonder nieuwe opdracht geen andere modwijziging.
+
 ## 2026-12-20 13:23:11 UTC · BEZIG · Project overdraagbaar maken
 
 - **Door** Codex op `main`
