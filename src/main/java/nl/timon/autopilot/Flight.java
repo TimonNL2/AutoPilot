@@ -49,7 +49,7 @@ final class Flight implements Walker {
     public boolean busy(){return target!=null;}
     public boolean running(){return target!=null;}
     public void begin(List<BlockPos> goals){
-        target=goals.getFirst();blocked=stuck=0;path.clear();velocity=Vec3.ZERO;previous=null;noRoute=false;following=false;
+        target=goals.getFirst();blocked=stuck=0;path.clear();velocity=Vec3.ZERO;previous=null;noRoute=false;following=false;holding=waited=0;
         control();
     }
     /** The cell the body stands in. On soul sand, mud, slabs or a path the
@@ -190,6 +190,8 @@ final class Flight implements Walker {
     static final int BUDGET=60000;
     private Routes routes;
     private boolean noRoute,following;
+    // Ticks to wait for chunks ahead to load, and how long we waited.
+    private int holding,waited;
     void routes(Routes r){routes=r;}
     private void plan(BlockPos start){
         following=false;
@@ -241,6 +243,9 @@ final class Flight implements Walker {
             var trail=atlas.trail(mc.level,start,target);
             for(var p:trail){ if(!safe(p))break; path.addLast(p); }
             if(!path.isEmpty())return;
+            // At the edge of the loaded world with the target further on:
+            // hover until the server sends the next chunks, never give up.
+            if(!mc.level.hasChunkAt(target)){holding=10;return;}
             throw new IllegalStateException("Geen vrije vliegroute naar "+target.toShortString()+".");
         }
         for(var n=best;n.prev!=null;n=n.prev) path.addFirst(n.p);
@@ -383,7 +388,11 @@ final class Flight implements Walker {
         }
         while(!path.isEmpty() && here.distanceToSqr(Vec3.atBottomCenterOf(path.peekFirst()))<.008)
             path.removeFirst();
-        if(path.isEmpty())plan(feet(mc.player));
+        // The next point of the route is not loaded yet: wait for it.
+        if(!path.isEmpty() && !mc.level.hasChunkAt(path.peekFirst())){holding=Math.max(holding,5);return null;}
+        if(holding>0 && path.isEmpty() && --holding>0)return null;
+        if(path.isEmpty()){holding=0;plan(feet(mc.player));}
+        if(path.isEmpty() && holding>0)return null;
         obstacle=null;
         if(dig!=null && !path.isEmpty()){
             // The next cell of a tunnel still has a block in it: let the task
@@ -404,6 +413,7 @@ final class Flight implements Walker {
             best=b;
         }
         if(best!=null){
+            holding=0;
             while(!path.peekFirst().equals(best))path.removeFirst();
             return Vec3.atBottomCenterOf(best);
         }
@@ -452,6 +462,12 @@ final class Flight implements Walker {
         }
         Vec3 goal=waypoint(here);
         if(goal==null && obstacle!=null){velocity=Vec3.ZERO;player.setDeltaMovement(Vec3.ZERO);blocked=0;return false;}
+        if(goal==null && holding>0){
+            velocity=Vec3.ZERO;player.setDeltaMovement(Vec3.ZERO);blocked=0;
+            if(++waited>20*30)throw new IllegalStateException("Chunks op de route laden niet. Kom dichterbij of verhoog je render distance.");
+            return false;
+        }
+        if(goal!=null)waited=0;
         if(goal==null){
             velocity=Vec3.ZERO;
             if(++blocked>24)throw new IllegalStateException("Geen vrije doorgang bij "+feet(player).toShortString()+".");
@@ -464,6 +480,10 @@ final class Flight implements Walker {
         } else stuck=0;
         previous=here;
         double limit=Steering.limit(cruise);
+        // Near the end of what is loaded: slow down so the server can send
+        // the next chunks before we get there, instead of stopping dead.
+        if(!path.isEmpty() && !path.peekLast().equals(target) && !mc.level.hasChunkAt(target)
+                && here.distanceToSqr(Vec3.atBottomCenterOf(path.peekLast()))<32*32)limit=Math.min(limit,.45);
         if(Math.abs(delta.y)>.001)limit=Math.min(limit,.36*length/Math.abs(delta.y));
         double speed=Steering.step(length,velocity.length(),limit);
         Vec3 v=delta.normalize().scale(speed);

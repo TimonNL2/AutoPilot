@@ -4,6 +4,14 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-20 • 0.7.6 • Reizen stopt niet meer aan de rand van geladen chunks
+
+- Status: KLAAR, nog niet in-game getest.
+- Oorzaak, volgens timons lokale log (0.7.4): "Geen vrije vliegroute naar <portaal>" tijdens een lange Nether-reis. Aan de rand van de geladen wereld vond A* geen buur dichter bij het doel. Hij gaf dan op en probeerde het pas na 10 s opnieuw. Een geleerde route met een volgend punt in een niet-geladen chunk gold als geblokkeerd, waarna hij terugviel op de gewone zoektocht. Zo vloog hij met horten en stoten en schijnbaar willekeurig.
+- Fix: staat het doel of het volgende routepunt in een niet-geladen chunk, dan blijft hij zweven tot de chunk binnen is. Hij plant elke 10 ticks opnieuw en stopt pas na 30 s zonder vooruitgang. Binnen 32 blokken van het einde van het geladen pad remt hij af tot 9 b/s, zodat de server de chunks kan bijhouden.
+- Test: `java Build.java`, 185 controles geslaagd.
+
+
 ## 2026-12-20 • 0.7.5 • Routekaart in het dashboard
 
 - Status: KLAAR, nog niet in-game getest.
