@@ -462,7 +462,16 @@ final class Work {
             "Registreer beide kanten van het portaal en zet vliegen aan.");
         if(portalCooldown>0) {info="Portaal afkoelen • "+(1+portalCooldown/20)+" s";return true;}
         BlockPos door=pos(stations.portals.get(here).gate());
-        if(mc.level.hasChunkAt(door)) check(state(door).getBlock()==Blocks.NETHER_PORTAL,"Portaal niet meer actief.");
+        // Only judge the portal from close by. Far away, at the edge of the
+        // render distance, the chunk may not be complete yet: fly there first.
+        if(mc.level.hasChunkAt(door) && Flight.feet(mc.player).distSqr(door)<=12*12
+                && state(door).getBlock()!=Blocks.NETHER_PORTAL){
+            BlockPos near=null;
+            for(var p:BlockPos.betweenClosed(door.offset(-4,-3,-4),door.offset(4,3,4)))
+                if(state(p).getBlock()==Blocks.NETHER_PORTAL && (near==null || p.distSqr(door)<near.distSqr(door)))near=p.immutable();
+            check(near!=null,"Portaal bij "+door.toShortString()+" is niet actief. Steek het opnieuw aan.");
+            door=near;
+        }
         if(!waitingGate) {
             crossing=wanted;
             flight.gate(door);

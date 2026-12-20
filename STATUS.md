@@ -4,6 +4,14 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-20 • 0.6.9 • Portaal pas controleren als hij er dichtbij is
+
+- Status: KLAAR, nog niet in-game getest.
+- Probleem: bij reizen tussen dimensies gaf hij meteen "Portaal niet meer actief" als het portaal ver weg stond, aan de rand van de render distance.
+- Fix: `Work.relocateDimension()` vliegt eerst naar het geregistreerde portaal en controleert het pas binnen 12 blokken. Is het precies geregistreerde portaalblok weg, dan gebruikt hij een actief portaalblok binnen een paar blokken ervan.
+- Test: `java Build.java`, 178 controles geslaagd.
+
+
 ## 2026-12-20 • 0.6.8 • Spawnproof: niet meer eindeloos "Geen vrije doorgang"
 
 - Status: KLAAR, nog niet in-game getest.
