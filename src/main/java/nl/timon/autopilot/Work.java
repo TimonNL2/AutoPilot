@@ -351,8 +351,25 @@ final class Work {
         }
         return !(state(p.above()).getBlock() instanceof FallingBlock);
     }
+    /** Cells of the strip that may be broken before the first open cell. */
+    static final int FRONT=3;
     private void choose() {
         Vec3 eye=mc.player.getEyePosition();
+        if(mining){
+            // Strictly follow the serpentine of this layer: row by row from
+            // the nearest corner. Only the first few open cells may be taken,
+            // so the bot never jumps to a random visible block elsewhere.
+            var front=strip.front(targets,BlockPos::getX,BlockPos::getZ,FRONT);
+            for(var p:front) {
+                if(!mc.level.hasChunkAt(p)) continue;
+                if(!matches(p)){skip(p,"al veranderd");return;}
+                if(!safeToRemoveExceptFeet(p)){skip(p,"onveilig");return;}
+                if(available(p) && findHit(eye,p)!=null) {current=p; hold=0; return;}
+            }
+            workStart=front.getFirst();
+            relocate(front);
+            return;
+        }
         var remaining=new ArrayList<BlockPos>();
         BlockPos closest=null;double near=Double.MAX_VALUE;
         for(var p:targets) {
@@ -361,35 +378,9 @@ final class Work {
             if(d<=36) remaining.add(p);
         }
         if(remaining.isEmpty()) remaining.add(closest);
-        // Prefer a sweep across adjacent blocks over repeatedly turning around.
-        // Precompute costs for the small set close to the camera.
-        var costs=new HashMap<BlockPos,Double>();
-        for(var p:remaining){
-            var v=Vec3.atCenterOf(p).subtract(eye);
-            double cost=v.lengthSqr();
-            if(mining){
-                float yaw=(float)Math.toDegrees(Math.atan2(-v.x,v.z));
-                float a=mc.player.getYRot();
-                double turn=Math.abs(Steering.turn(a,yaw,180)-a);
-                cost=.28*cost+.125*turn;
-                if(previousBlock!=null)cost+=.48*Math.min(20,previousBlock.distSqr(p));
-                if(sweeping && stations.fly){
-                    // Continue the strip, then turn once at its end. Prefer
-                    // a close target when joining part-way through a layer.
-                    int idx=strip.index(p.getX(),p.getZ());
-                    if(previousBlock!=null && previousBlock.getY()==layer) {
-                        if(idx==strip.index(previousBlock.getX(),previousBlock.getZ())+1 && p.distSqr(previousBlock)==1)cost-=60;
-                        else if(p.distSqr(previousBlock)==1)cost-=9;
-                    }else cost=1.5*v.lengthSqr()+.8*idx+.012*turn;
-                }
-            }
-            costs.put(p,cost);
-        }
-        remaining.sort(Comparator.comparingDouble(costs::get));
+        remaining.sort(Comparator.comparingDouble(p->eye.distanceToSqr(Vec3.atCenterOf(p))));
         for(var p:remaining) {
-            if(!mc.level.hasChunkAt(p)) continue;
-            if(mining && !matches(p)){skip(p,"al veranderd");return;}
-            if(available(p) && findHit(eye,p)!=null) {
+            if(mc.level.hasChunkAt(p) && available(p) && findHit(eye,p)!=null) {
                 current=p; hold=0; return;
             }
         }

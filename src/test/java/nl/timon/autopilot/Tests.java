@@ -98,6 +98,17 @@ public class Tests {
                 }
                 ok(adjacent);
             }
+        // Mining follows the strip: the front is the next open cells in
+        // serpentine order, whatever order the targets were found in.
+        var strip=Strip.near(0,0,5,3,0,0);
+        var cells=new java.util.ArrayList<int[]>();
+        for(int z=2;z>=0;z--)for(int x=4;x>=0;x--)if(!(z==0 && x<2))cells.add(new int[]{x,z});
+        var front=strip.front(cells,c->c[0],c->c[1],Work.FRONT);
+        ok(front.size()==3 && front.get(0)[0]==2 && front.get(0)[1]==0 && front.get(2)[0]==4 && front.get(2)[1]==0);
+        cells.removeIf(c->c[1]==0);
+        front=strip.front(cells,c->c[0],c->c[1],2);
+        ok(front.get(0)[0]==4 && front.get(0)[1]==1 && front.get(1)[0]==3 && front.get(1)[1]==1);
+        ok(strip.front(java.util.List.<int[]>of(),c->c[0],c->c[1],3).isEmpty());
         for(int i=1;i<=3;i++){
             boolean safe=Steering.pace(0,i)==0;
             for(double d=.01;d<5;d+=.01){
