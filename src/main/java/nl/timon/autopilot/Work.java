@@ -42,7 +42,9 @@ final class Work {
     private BlockPos workStart, pickupPos;
     private Strip strip;
     private final Deque<BlockPos> steps=new ArrayDeque<>();
-    private boolean sweeping, layerSwept;
+    private boolean sweeping, layerSwept, pair, firstLayer;
+    /** Feet height while working: in the layer, or one lower for a two-high pass. */
+    private int standY(){return pair?layer-1:layer;}
     private int sinceBreak;
     String depotReport(){return depot==null?"":depot.result();}
     boolean partial(){return depot!=null && depot.partial();}
@@ -247,6 +249,22 @@ final class Work {
             }
             if(!targets.isEmpty()) {
                 layerSwept=false;
+                pair=false;
+                if(!firstLayer && layer-1>=survey.bottom){
+                    // No room above the first layer, e.g. under the Nether
+                    // roof: stand one lower and clear both layers together,
+                    // two blocks high, row by row. Afterwards go on normally.
+                    int blocked=0;
+                    for(var t:targets){var up=state(t.above());if(!up.isAir() && up.getFluidState().isEmpty())blocked++;}
+                    if(blocked*2>targets.size()){
+                        pair=true;
+                        var low=new BlockPos(survey.x,layer-1,survey.z);
+                        for(BlockPos tmp:BlockPos.betweenClosed(low,low.offset(survey.width-1,0,survey.depth-1)))
+                            if(mc.level.hasChunkAt(tmp) && matches(tmp) && !skipped.contains(tmp)) targets.add(tmp.immutable());
+                        log.accept("Geen ruimte boven laag "+layer+" • lagen "+layer+" en "+(layer-1)+" samen, 2 hoog");
+                    }
+                }
+                firstLayer=true;
                 strip=Strip.near(survey.x,survey.z,survey.width,survey.depth,mc.player.getBlockX(),mc.player.getBlockZ());
                 sweeping=stations.fly && targets.size()>=4 && targets.size()*3>=survey.width*survey.depth;
                 steps.clear();
@@ -360,7 +378,7 @@ final class Work {
                 // the next layer, with the blocks to mine at body height. The
                 // drops then land at the feet and are picked up while walking.
                 double score=Math.sqrt(cell.distSqr(start))-.38*reach
-                    -(floor?1.35:0)-(floor && cell.getY()==layer?4:0);
+                    -(floor?1.35:0)-(floor && cell.getY()==standY()?4:0);
                 if(score<min){min=score;best=cell;}
             }
             beginWalk(List.of(best));
@@ -420,7 +438,7 @@ final class Work {
     private void completedBlock(){
         if(targets.remove(current))done++;
         previousBlock=current;
-        if(mining && stations.fly && current.getY()==layer){
+        if(mining && stations.fly && current.getY()==standY()){
             sinceBreak=0;
             if(steps.size()>=4)steps.removeFirst();
             steps.addLast(current);
@@ -843,8 +861,8 @@ final class Work {
         if(!flight.stride(steps.peekLast()))steps.clear();
     }
     private boolean descend(){
-        if(!stations.fly || previousBlock==null || previousBlock.getY()!=layer ||
-                mc.player.getY()<layer+.8 || mc.player.getY()>layer+1.6 ||
+        if(!stations.fly || previousBlock==null || previousBlock.getY()!=standY() ||
+                mc.player.getY()<standY()+.8 || mc.player.getY()>standY()+1.6 ||
                 mc.player.blockPosition().distSqr(previousBlock)>10 || !flight.floorAt(previousBlock)
                 || visited.contains(previousBlock))return false;
         // A newly cleared cell becomes the work floor for the rest of the row.
@@ -969,7 +987,7 @@ final class Work {
                 // Keep track of skipped blocks: try each one of this layer
                 // once more before the layer counts as done.
                 for(var q:List.copyOf(skipped))
-                    if(q.getY()==layer && retried.add(q) && mc.level.hasChunkAt(q) && matches(q)){skipped.remove(q);targets.add(q);}
+                    if((q.getY()==layer || pair && q.getY()==layer-1) && retried.add(q) && mc.level.hasChunkAt(q) && matches(q)){skipped.remove(q);targets.add(q);}
                 if(!targets.isEmpty()){visited.clear();log.accept("Laag "+layer+" • "+targets.size()+" overgeslagen blokken opnieuw");return false;}
                 if(++settle<9){info="Drops laten landen";return false;}
                 if(pickup())return false;

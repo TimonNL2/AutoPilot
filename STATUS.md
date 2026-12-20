@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 16:35:00 UTC · BEZIG · Graven onder het Nether-dak
+
+- **Door** Claude op `laag-voor-laag`
+- **Doel en stand** Testversie 0.6.1. Is er boven de eerste laag met doelblokken geen ruimte (meer dan de helft van de cellen heeft een vast blok erboven, zoals bedrock onder het Nether-dak), dan laadt `loadLayer` die laag en de laag eronder samen (`pair`). De bot staat dan met zijn voeten in de onderste laag (`standY()`), hakt per kolom eerst het bovenste en dan het onderste blok, en stapt in de vrijgekomen ruimte. Alleen voor de eerste twee lagen; daarna gewoon laag voor laag. Lava naast een blok wordt zoals in 0.5.0 eerst afgedekt.
+- **Bestanden** `Work.java`, versienummers, `downloads/0.6.1/`
+- **Controle** `java Build.java` met JDK 25.0.5: 176 controles geslaagd. Nog niet in het spel gezien.
+- **Volgende stap** Timon test een strook onder het Nether-dak (bijv. y 122 t/m 118), staand op y 121 aan de rand.
+
 ## 2026-12-20 16:25:00 UTC · BEZIG · Spawnproofen
 
 - **Door** Claude op `laag-voor-laag`
