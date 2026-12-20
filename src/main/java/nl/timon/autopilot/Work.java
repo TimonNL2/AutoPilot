@@ -726,13 +726,36 @@ final class Work {
                 return supplies.toHotbar(i);}
         return -1;
     }
+    /** Clicking this block with an item would open or use it instead of placing. */
+    private boolean interactive(BlockPos p){
+        var s=state(p);
+        return s.hasBlockEntity() || s.getMenuProvider(mc.level,p)!=null || s.is(Blocks.NOTE_BLOCK) || s.is(Blocks.RESPAWN_ANCHOR)
+            || s.getBlock() instanceof DoorBlock || s.getBlock() instanceof TrapDoorBlock || s.getBlock() instanceof FenceGateBlock
+            || s.getBlock() instanceof ButtonBlock || s.getBlock() instanceof LeverBlock || s.getBlock() instanceof BedBlock;
+    }
     private BlockHitResult coverHit(Vec3 eye,BlockPos s){
         // Click the top of the floor, so slabs, carpets and buttons land on it.
+        // Never click a chest, barrel, furnace or crafting table: use the side
+        // of a plain neighbour instead, low on the face for a bottom slab.
         var floor=s.below();
-        Vec3 point=new Vec3(floor.getX()+.5,floor.getY()+1,floor.getZ()+.5);
+        if(!interactive(floor)){
+            var hit=faceHit(eye,floor,Direction.UP,new Vec3(floor.getX()+.5,floor.getY()+1,floor.getZ()+.5));
+            if(hit!=null)return hit;
+        }
+        for(Direction d:Direction.Plane.HORIZONTAL){
+            var side=s.relative(d);
+            if(interactive(side) || !state(side).isFaceSturdy(mc.level,side,d.getOpposite()))continue;
+            Vec3 point=Vec3.atCenterOf(s).add(d.getStepX()*.5,-.25,d.getStepZ()*.5);
+            var hit=faceHit(eye,side,d.getOpposite(),point);
+            if(hit!=null)return hit;
+        }
+        return null;
+    }
+    private BlockHitResult faceHit(Vec3 eye,BlockPos block,Direction face,Vec3 point){
         if(eye.distanceTo(point)>mc.player.blockInteractionRange()-.06)return null;
-        var hit=mc.level.clip(new ClipContext(eye,point.add(0,-.01,0),ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,mc.player));
-        return hit.getType()==HitResult.Type.BLOCK && hit.getBlockPos().equals(floor) && hit.getDirection()==Direction.UP ? hit : null;
+        Vec3 end=point.subtract(face.getStepX()*.01,face.getStepY()*.01,face.getStepZ()*.01);
+        var hit=mc.level.clip(new ClipContext(eye,end,ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,mc.player));
+        return hit.getType()==HitResult.Type.BLOCK && hit.getBlockPos().equals(block) && hit.getDirection()==face ? hit : null;
     }
     private void dropSpot(BlockPos s,String why){
         proofTodo.remove(s);proofFailed.add(s);spot=null;placeWait=0;
@@ -933,7 +956,7 @@ final class Work {
     }
     private BlockHitResult boxHit(Vec3 eye,BlockPos c){
         var floor=c.below();var fs=state(floor);
-        if(!state(c).isAir() || !state(c.above()).isAir() || !fs.isCollisionShapeFullBlock(mc.level,floor) || fs.hasBlockEntity()
+        if(!state(c).isAir() || !state(c.above()).isAir() || !fs.isCollisionShapeFullBlock(mc.level,floor) || interactive(floor)
             || inZone(c) || mc.player.getBoundingBox().intersects(new AABB(c)))return null;
         Vec3 point=new Vec3(floor.getX()+.5,floor.getY()+1,floor.getZ()+.5);
         if(eye.distanceTo(point)>mc.player.blockInteractionRange()-.3)return null;

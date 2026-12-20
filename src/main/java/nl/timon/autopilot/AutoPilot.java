@@ -53,7 +53,7 @@ public final class AutoPilot implements ClientModInitializer {
     }
     private KeyMapping open,mark,stop,flyKey;
     private boolean running;
-    private int tick, nextId, completed;
+    private int tick, nextId, completed, strayScreens;
     private java.nio.file.Path profile;
     private String session="", note="Open een wereld om te beginnen.";
     private final Deque<Entry> queue=new ArrayDeque<>();
@@ -272,6 +272,13 @@ public final class AutoPilot implements ClientModInitializer {
             try { handle(c,r.body()); r.result().complete(""); }
             catch(IllegalArgumentException|IllegalStateException bad) { r.result().complete(bad.getMessage()); }
             catch(RuntimeException|LinkageError bad) { LOG.warn("Browserverzoek mislukt",bad);r.result().complete("Verzoek mislukt."); }
+        }
+        if(running && owner!=null && c.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>
+                && !(active!=null && active.ownsScreen())) {
+            // A chest, shulker or the inventory opened by accident during a
+            // task: close it and carry on instead of pausing.
+            owner.closeContainer();
+            if(++strayScreens<=5 || strayScreens%50==0) log("Onbedoeld menu gesloten. Taak gaat verder.","info");
         }
         if(running) {
             if(owner.getHealth()<=6 || owner.isInLava() || owner.isUnderWater())

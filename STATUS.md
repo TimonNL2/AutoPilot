@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 17:15:00 UTC · BEZIG · Menu's en plaatsen bij kisten
+
+- **Door** Claude op `laag-voor-laag`
+- **Doel en stand** Testversie 0.6.5. `Work.coverHit` klikt nooit meer op een blok dat iets doet bij klikken (kist, vat, oven, werkbank, deur, enzovoort: `interactive`); dan plaatst de bot via de zijkant van een gewoon buurblok, laag op het vlak voor een onderste slab. Ook de shulkerplek vermijdt zulke vloeren. `AutoPilot` sluit tijdens een taak elk containermenu of de eigen inventory dat niet van de taak is en gaat door, in plaats van te pauzeren.
+- **Bestanden** `Work.java`, `AutoPilot.java`, versienummers, `downloads/0.6.5/`
+- **Controle** `java Build.java` met JDK 25.0.5: 176 controles geslaagd. Nog niet in het spel gezien.
+- **Volgende stap** Timon test spawnproofen rond kisten en vaten.
+
 ## 2026-12-20 17:05:00 UTC · BEZIG · Vliegen langs halve blokken, spawnproof 2 hoog
 
 - **Door** Claude op `laag-voor-laag`
