@@ -82,7 +82,7 @@ final class Work {
     Work(Minecraft mc, Walker ground, Flight flight, Stations stations, Job job, String dimension, Consumer<String> log, Atlas atlas,Runnable save) {
         this.stations=stations;this.flight=flight;this.ground=ground;this.log=log;this.dimension=dimension;
         storage=job.type()==Job.Kind.DEPOT;
-        this.supplies=job.type()==Job.Kind.MINE || storage?new Supplies(mc,stations,log,job):null;
+        this.supplies=job.type()==Job.Kind.MINE || storage || job.type()==Job.Kind.PROOF?new Supplies(mc,stations,log,job):null;
         depot=job.depot()>0?new Depot(mc,stations,supplies,job,dimension,atlas,save,log):null;
         if(storage)total=job.depot()+1;
         this.walker=stations.fly?flight:ground;
@@ -140,7 +140,8 @@ final class Work {
         } finally {
             goals=null; stationary=travelTicks=hold=ackTicks=settle=0; lastFeet=null;
             stopDigging();
-            if((building || mining || storage) && mc.player!=null) mc.player.getInventory().setSelectedSlot(initialSlot);
+            flight.dig(null);
+            if((building || mining || storage || job.type()==Job.Kind.PROOF) && mc.player!=null) mc.player.getInventory().setSelectedSlot(initialSlot);
             if(sequence<0) current=null;
             cooldown=0; visited.clear(); fill=null;
         }
@@ -150,7 +151,7 @@ final class Work {
     void disconnected(BlockPos feet) {
         clock=0;
         try{clearRoute();}catch(RuntimeException|LinkageError ex){goals=null;}
-        flight.release();
+        flight.release();flight.dig(null);
         if(supplies!=null)supplies.disconnected();
         if(depot!=null)depot.disconnected();
         if(current!=null && (sequence>=0 || digging))unconfirmed=current;
@@ -671,6 +672,169 @@ final class Work {
         fill=q;fillTicks=0;hold=0;
         return true;
     }
+    // ---- Spawnproofing ----------------------------------------------------
+    private Proof proof;
+    private int proofPasses, placeWait;
+    private BlockPos spot;
+    private final Set<BlockPos> proofTodo=new LinkedHashSet<>(), proofFailed=new HashSet<>();
+    private final Map<BlockPos,Integer> proofTries=new HashMap<>();
+    private boolean inZone(BlockPos p){
+        for(var z:stations.zones)if(z.contains(dimension,p))return true;
+        return false;
+    }
+    /** Tunnel only through natural blocks, never into a farm, never next to a liquid. */
+    private boolean diggable(BlockPos q){
+        if(!mc.level.hasChunkAt(q) || inZone(q))return false;
+        var s=state(q);
+        String key=id(s).replace("minecraft:","");
+        if(s.hasBlockEntity() || !s.getFluidState().isEmpty() || s.getBlock().defaultDestroyTime()<0 || s.getBlock().defaultDestroyTime()>20
+            || !Job.TERRAIN.contains(key) || stations.blacklist.contains(key))return false;
+        for(Direction d:Direction.values())
+            if(!state(q.relative(d)).getFluidState().isEmpty())return false;
+        return !(state(q.above()).getBlock() instanceof FallingBlock);
+    }
+    private int coverCount(){
+        var inv=mc.player.getInventory();int n=0;
+        for(int i=0;i<36;i++){var st=inv.getItem(i);if(!st.isEmpty() && BuiltInRegistries.ITEM.getKey(st.getItem()).getPath().equals(job.block()))n+=st.getCount();}
+        return n;
+    }
+    private int coverSlot(){
+        var inv=mc.player.getInventory();
+        for(int i=0;i<36;i++){var st=inv.getItem(i);
+            if(!st.isEmpty() && st.getComponentsPatch().isEmpty() && BuiltInRegistries.ITEM.getKey(st.getItem()).getPath().equals(job.block()))
+                return supplies.toHotbar(i);}
+        return -1;
+    }
+    private BlockHitResult coverHit(Vec3 eye,BlockPos s){
+        // Click the top of the floor, so slabs, carpets and buttons land on it.
+        var floor=s.below();
+        Vec3 point=new Vec3(floor.getX()+.5,floor.getY()+1,floor.getZ()+.5);
+        if(eye.distanceTo(point)>mc.player.blockInteractionRange()-.06)return null;
+        var hit=mc.level.clip(new ClipContext(eye,point.add(0,-.01,0),ClipContext.Block.OUTLINE,ClipContext.Fluid.NONE,mc.player));
+        return hit.getType()==HitResult.Type.BLOCK && hit.getBlockPos().equals(floor) && hit.getDirection()==Direction.UP ? hit : null;
+    }
+    private void dropSpot(BlockPos s,String why){
+        proofTodo.remove(s);proofFailed.add(s);spot=null;placeWait=0;
+        if(proofFailed.size()<=6 || proofFailed.size()%50==0)log.accept("Spawnplek overgeslagen • "+s.toShortString()+" • "+why);
+    }
+    private void aim(Vec3 at){
+        var player=mc.player;
+        Vec3 delta=at.subtract(player.getEyePosition());
+        float yaw=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
+        float pitch=(float)-Math.toDegrees(Math.atan2(delta.y,delta.horizontalDistance()));
+        player.setYRot(Steering.turn(player.getYRot(),yaw,44));player.setXRot(Steering.turn(player.getXRot(),pitch,38));
+    }
+    private boolean aimed(Vec3 at){
+        var player=mc.player;
+        Vec3 delta=at.subtract(player.getEyePosition());
+        float yaw=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
+        float pitch=(float)-Math.toDegrees(Math.atan2(delta.y,delta.horizontalDistance()));
+        return Math.abs(Steering.turn(player.getYRot(),yaw,180)-player.getYRot())<=.6 && Math.abs(player.getXRot()-pitch)<=.6;
+    }
+    /** Break one block that blocks the tunnel. */
+    private void digTick(BlockPos b){
+        stationary=0;travelTicks=Math.max(0,travelTicks-1);
+        if(state(b).isAir()){stopDigging();hold=0;return;}
+        check(diggable(b),"Tunnel geblokkeerd bij "+b.toShortString()+". Dit blok mag niet weg.");
+        if(hold==0 && !supplies.equip(b))return;
+        Vec3 eye=mc.player.getEyePosition();
+        BlockHitResult hit=line(eye,Vec3.atCenterOf(b),b,null);
+        for(Direction d:Direction.values()){
+            if(hit!=null)break;
+            hit=line(eye,Vec3.atCenterOf(b).add(d.getStepX()*.49,d.getStepY()*.49,d.getStepZ()*.49),b,d);
+        }
+        check(hit!=null,"Geen zicht op het tunnelblok "+b.toShortString()+".");
+        info="Tunnel graven bij "+b.toShortString();
+        aim(hit.getLocation());
+        if(!aimed(hit.getLocation()))return;
+        check(++hold<=300,"Blok breekt niet. Controleer je gereedschap.");
+        digging=true;
+        boolean ok=hold==1 ? mc.gameMode.startDestroyBlock(b,hit.getDirection()) : mc.gameMode.continueDestroyBlock(b,hit.getDirection());
+        check(ok,"Minecraft weigert het blok te breken.");
+        mc.player.swing(InteractionHand.MAIN_HAND,mc.player.getMainHandItem().getAttackAnimation(),false);
+    }
+    private boolean proofTick(){
+        check(stations.fly,"Zet vliegen aan met V om te spawnproofen.");
+        flight.dig(this::diggable);
+        boolean nether=dimension.endsWith("the_nether");
+        if(proof==null){
+            proof=new Proof(mc.level,pos(job.a()),job.seconds(),List.copyOf(stations.zones));proofPasses++;
+        }
+        if(!proof.done()){
+            proof.step(500);
+            info="Spawnplekken zoeken • "+proof.percent()+"% • ronde "+proofPasses;
+            if(!proof.done())return false;
+            proofTodo.clear();
+            for(var p:proof.spots)if(!proofFailed.contains(p))proofTodo.add(p);
+            total=done+proofTodo.size();
+            log.accept("Spawnproof ronde "+proofPasses+" • "+proofTodo.size()+" plekken • "+coverCount()+" "+job.block()+" bij je"
+                +(proof.unloaded.isEmpty()?"":" • "+proof.unloaded.size()+" chunks niet geladen"));
+            if(proofTodo.isEmpty()){
+                if(!proof.unloaded.isEmpty() && proofPasses<6){
+                    // Fly towards the centre so more of the sphere loads.
+                    var c=pos(job.a());proof=null;
+                    if(mc.player.blockPosition().distSqr(c)>64 && flight.safe(c)){beginWalk(List.of(c));}
+                    return false;
+                }
+                log.accept("Spawnproof klaar • "+done+" geplaatst • "+proofFailed.size()+" overgeslagen");
+                flight.dig(null);
+                return true;
+            }
+        }
+        if(spot==null){
+            if(proofTodo.isEmpty()){
+                // Our own tunnels and newly loaded chunks: scan again.
+                if(proofPasses<6){proof=null;return false;}
+                log.accept("Spawnproof klaar • "+done+" geplaatst • "+proofFailed.size()+" overgeslagen");
+                flight.dig(null);
+                return true;
+            }
+            var here=mc.player.blockPosition();BlockPos best=null;double near=Double.MAX_VALUE;
+            for(var p:proofTodo){double d=p.distSqr(here);if(d<near){near=d;best=p;}}
+            spot=best;placeWait=0;
+        }
+        var s=spot;
+        if(!mc.level.hasChunkAt(s)){dropSpot(s,"niet geladen");return false;}
+        if(!Proof.spawnable(mc.level,s,nether)){
+            if(placeWait>0)done++;
+            proofTodo.remove(s);spot=null;placeWait=0;return false;
+        }
+        if(placeWait>0){
+            info="Plaatsing controleren op "+s.toShortString();
+            if(++placeWait>40)dropSpot(s,"plaatsing niet bevestigd");
+            return false;
+        }
+        info="Spawnproofen • "+s.toShortString()+" • nog "+proofTodo.size();
+        var hit=coverHit(mc.player.getEyePosition(),s);
+        if(hit==null){
+            if(proofTries.merge(s,1,Integer::sum)>3){dropSpot(s,"geen bereikbare plek");return false;}
+            var spots=new ArrayList<BlockPos>();
+            for(var t:BlockPos.betweenClosed(s.offset(-3,-1,-3),s.offset(3,2,3))){
+                if(!flight.safe(t) || t.equals(s) || t.equals(s.below()))continue;
+                if(coverHit(Vec3.atBottomCenterOf(t).add(0,1.62,0),s)!=null)spots.add(t.immutable());
+            }
+            if(spots.isEmpty()){dropSpot(s,"geen plek om te staan");return false;}
+            var here=mc.player.blockPosition();
+            spots.sort(Comparator.comparingDouble(t->t.distSqr(here)));
+            beginWalk(spots.subList(0,Math.min(10,spots.size())));
+            return false;
+        }
+        int slot=coverSlot();
+        check(slot>=0,"Geen "+job.block()+" meer. Nog ongeveer "+proofTodo.size()+" nodig. Vul aan en hervat.");
+        var player=mc.player;
+        player.getInventory().setSelectedSlot(slot);
+        aim(hit.getLocation());
+        if(!aimed(hit.getLocation()))return false;
+        var held=player.getMainHandItem();
+        var ctx=new BlockPlaceContext(player,InteractionHand.MAIN_HAND,held,hit);
+        if(!ctx.getClickedPos().equals(s) || !ctx.canPlace()){dropSpot(s,"plaatsen niet mogelijk");return false;}
+        var anim=held.getAttackAnimation();
+        var result=mc.gameMode.useItemOn(player,InteractionHand.MAIN_HAND,hit);
+        if(!result.consumesAction()){dropSpot(s,"plaatsing geweigerd");return false;}
+        player.swing(InteractionHand.MAIN_HAND,anim,false);
+        placeWait=1;
+        return false;
+    }
     private void followStrip(){
         if(!mining || !stations.fly || steps.isEmpty() || goals!=null || collecting || inPortal()
                 || supplies.busy() || returnPoint!=null || exit!=null || ++sinceBreak>25)return;
@@ -707,6 +871,8 @@ final class Work {
         if(collecting && dropTick())return false;
         if(goals!=null) {
             boolean reached=arrived();
+            if(!reached && walker==flight && flight.obstacle()!=null){digTick(flight.obstacle());return false;}
+            if(digging && job.type()==Job.Kind.PROOF){stopDigging();hold=0;}
             return reached && job.type()==Job.Kind.WALK && !inPortal() && exit==null;
         }
         if(returnPoint!=null){
@@ -737,6 +903,7 @@ final class Work {
         }
         if(relocateDimension(dimension))return false;
         verifyProgress();
+        if(job.type()==Job.Kind.PROOF) return proofTick();
         if(job.type()==Job.Kind.WALK) {
             BlockPos p=pos(job.a());
             check(mc.level.getWorldBorder().isWithinBounds(p),"Doel buiten de wereldgrens.");

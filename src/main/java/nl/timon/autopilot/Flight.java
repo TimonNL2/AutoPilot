@@ -22,6 +22,26 @@ final class Flight implements Walker {
     void speed(int value){cruise=value;}
     private record Node(BlockPos p,Node prev,int cost,int h) {}
     private final Atlas atlas;
+    // Spawnproofing may tunnel through natural blocks to reach a cave.
+    private java.util.function.Predicate<BlockPos> dig;
+    private BlockPos obstacle;
+    void dig(java.util.function.Predicate<BlockPos> allowed){dig=allowed;obstacle=null;}
+    BlockPos obstacle(){return obstacle;}
+    private boolean passable(BlockPos p){
+        if(safe(p))return true;
+        if(dig==null)return false;
+        for(int i=0;i<2;i++){
+            var q=p.above(i);var s=atlas.known(mc.level,q);
+            if(s==null || !s.isAir() && !dig.test(q))return false;
+        }
+        var below=atlas.known(mc.level,p.below());
+        return below!=null && below.getBlock()!=Blocks.LAVA;
+    }
+    private int solid(BlockPos p){
+        int n=0;
+        for(int i=0;i<2;i++){var s=atlas.known(mc.level,p.above(i));if(s!=null && !s.isAir())n++;}
+        return n;
+    }
     Flight(Minecraft c,Atlas atlas){mc=c;this.atlas=atlas;}
     void gate(BlockPos p){gate=p;}
     public boolean busy(){return target!=null;}
@@ -123,7 +143,7 @@ final class Flight implements Walker {
     }
     public void stop(){
         if(held!=null && held==mc.player && automatic) held.setDeltaMovement(Vec3.ZERO);
-        walking=false;path.clear();target=null;gate=null;velocity=Vec3.ZERO;previous=null;
+        walking=false;path.clear();target=null;gate=null;velocity=Vec3.ZERO;previous=null;obstacle=null;
     }
     boolean safe(BlockPos p) {
         if(p.getY()<mc.level.getMinY() || p.getY()>=mc.level.getMaxY()
@@ -155,9 +175,10 @@ final class Flight implements Walker {
             if(n.h==0) break;
             for(var d:Direction.values()){
                 BlockPos p=n.p.relative(d);
-                if(!seen.add(p) || !safe(p)) continue;
+                if(!seen.add(p) || !passable(p)) continue;
                 // Slightly prefer open space over hugging walls and floors.
-                int extra=snug(p)?1:0;
+                // Digging is allowed but costs much more than flying around.
+                int extra=(snug(p)?1:0)+12*solid(p);
                 open.add(new Node(p,n,n.cost+2+extra,2*dist(p)));
             }
         }
@@ -249,6 +270,16 @@ final class Flight implements Walker {
         while(!path.isEmpty() && here.distanceToSqr(Vec3.atBottomCenterOf(path.peekFirst()))<.008)
             path.removeFirst();
         if(path.isEmpty())plan(mc.player.blockPosition());
+        obstacle=null;
+        if(dig!=null && !path.isEmpty()){
+            // The next cell of a tunnel still has a block in it: let the task
+            // break it first, then continue.
+            var cell=path.peekFirst();
+            for(int i=1;i>=0;i--){
+                var q=cell.above(i);
+                if(mc.level.hasChunkAt(q) && !mc.level.getBlockState(q).isAir()){obstacle=q;return null;}
+            }
+        }
         // String pulling on the local A* path. Bounded lookahead keeps long
         // trips independent of world size. Never follow a stale map blindly.
         BlockPos best=null;
@@ -283,6 +314,7 @@ final class Flight implements Walker {
             return false;
         }
         Vec3 goal=waypoint(here);
+        if(goal==null && obstacle!=null){velocity=Vec3.ZERO;player.setDeltaMovement(Vec3.ZERO);blocked=0;return false;}
         if(goal==null){
             velocity=Vec3.ZERO;
             if(++blocked>24)throw new IllegalStateException("Geen vrije doorgang bij "+player.blockPosition().toShortString()+".");

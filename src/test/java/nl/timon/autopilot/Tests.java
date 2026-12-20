@@ -155,6 +155,15 @@ public class Tests {
         o.addProperty("x2",3);o.addProperty("y2",3);o.addProperty("z2",3);
         ok(Job.parse(o,-64,319).block().equals("all") && Job.parse(o,-64,319).title().contains("alle blokken"));
         o.addProperty("type","BUILD");reject(o);
+        // Spawnproofing: a centre, a radius from 24 to 128 and a cover block.
+        o.addProperty("type","PROOF");o.addProperty("radius",128);o.addProperty("block","stone");reject(o);
+        o.addProperty("radius",129);o.addProperty("block","stone_slab");reject(o);
+        o.addProperty("radius",23);reject(o);
+        o.addProperty("radius",128);
+        ok(Job.parse(o,-64,319).seconds()==128 && Job.parse(o,-64,319).block().equals("stone_slab"));
+        var zone=new Proof.Zone("minecraft:overworld",new Job.Pos(10,60,10),new Job.Pos(0,70,0),"farm");
+        ok(zone.contains("minecraft:overworld",5,65,5) && !zone.contains("minecraft:the_nether",5,65,5)
+            && !zone.contains("minecraft:overworld",11,65,5));
     }
     static void plans(){
         var logs=new Stock(0,0,0,4,0,7);

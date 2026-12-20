@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 16:25:00 UTC · BEZIG · Spawnproofen
+
+- **Door** Claude op `laag-voor-laag`
+- **Doel en stand** Testversie 0.6.0 met nieuwe taak PROOF. `Proof` zoekt stap voor stap (500 kolommen per tick) alle spawnplekken in een bol van 24 tot 128 blokken in geladen chunks: lege, niet-verlichte cel (blocklicht 0, Nether ≤ 11) op een vloer met `isValidSpawn`, buiten 24 blokken van het middelpunt en buiten uitsluitzones. `Work.proofTick` bezoekt de dichtstbijzijnde plek, klikt op de bovenkant van de vloer met het gekozen dekblok en controleert of de plek niet meer spawnbaar is. Daarna nieuwe rondes (max. 6) voor eigen gangen en pas geladen chunks. `Flight` kan in deze taak tunnelen: de A* mag door natuurlijke blokken (`Job.TERRAIN`, niet in een zone, niet naast vloeistof, niet op de blacklist) tegen extra kosten, en `Work.digTick` breekt het volgende tunnelblok. MiniHUD: `Proof.minihud` leest `config/minihud/<server>_dim_<dimensie>.json` en neemt de ingeschakelde `despawn_sphere` over. Uitsluitzones staan in `Stations.zones` en het profiel. Dashboard: tab Spawnproof, Tel spawnplekken, MiniHUD-knop, zonelijst.
+- **Bestanden** `Proof.java` (nieuw), `Work.java`, `Flight.java`, `Job.java`, `Stations.java`, `Profile.java`, `AutoPilot.java`, `web/*`, `Tests.java`, `LEESMIJ.md`, `downloads/0.6.0/`
+- **Controle** `java Build.java` met JDK 25.0.5: 176 controles geslaagd. JavaScript-syntaxis gecontroleerd in headless Edge. Nog niet in het spel gezien.
+- **Volgende stap** Timon test eerst Tel spawnplekken en de MiniHUD-knop, daarna een kleine straal (bijv. 40) met slabs in een testwereld.
+
 ## 2026-12-20 16:10:00 UTC · BEZIG · Laag voor laag graven
 
 - **Door** Claude op `laag-voor-laag`

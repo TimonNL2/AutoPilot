@@ -64,9 +64,15 @@ for(const group of ['a','b'])for(const axis of ['x','y','z']){
 }
 function fill(p,n=''){if(p)for(const a of ['x','y','z'])$(a+n).value=p[a];preview()}
 $('here').onclick=()=>{fill(state?.position);$('dimension').value=state.dim};
+$('radius').oninput=()=>preview();
 $('useMarks').onclick=()=>{if(!state?.b)return toast('Wijs eerst twee blokken aan met F7.');fill(state.a);fill(state.b,'2');$('dimension').value=state.dim};
 function read(){
  const data={type:kind,dim:$('dimension').value,block:$('block').value};
+ if(kind==='PROOF'){
+  data.radius=$('radius').value;
+  for(const axis of ['x','y','z']){let v=$(axis).value.trim();if(!/^-?\d{1,8}$/.test(v))throw Error('Vul het middelpunt in met hele getallen.');data[axis]=Number(v)}
+  return data
+ }
  if(kind==='DEPOT'||(kind==='MINE'&&$('autoStore').checked)){data.autoSize=kind==='MINE'&&$('depotCount').value==='auto';data.depot=data.autoSize?8:Number($('depotCount').value);data.unload=kind==='DEPOT'&&$('unload').checked}
  if(kind==='DEPOT')data.block='terrain';
  if(kind==='WAIT')return {...data,seconds:$('seconds').value};
@@ -82,21 +88,26 @@ function volume(j){
  return lengths.join(' × ')+'   ·   '+fmt(lengths.reduce((a,b)=>a*b,1))+' plekken'
 }
 function preview(){
+ if(kind==='PROOF'){try{const j=read();put('size','Bol met straal '+j.radius+' rond '+[j.x,j.y,j.z].join(' '))}catch{put('size','Kies het middelpunt')}return}
  try{put('size',volume(read()))}catch{put('size','Kies beide hoeken')}
 }
 function setKind(k){
- kind=k;cost();const area=k==='MINE'||k==='BUILD'||k==='DEPOT';
+ kind=k;cost();const proof=k==='PROOF',area=k==='MINE'||k==='BUILD'||k==='DEPOT';
  document.querySelectorAll('[data-type]').forEach(b=>b.classList.toggle('on',b.dataset.type===k));
  $('coords').hidden=k==='WAIT';$('delay').hidden=k!=='WAIT';
  for(const id of ['cornerB','filter','preview'])$(id).hidden=!area;
- $('filter').hidden=!area||k==='DEPOT';
- put('pt',area?'Hoek A':'Bestemming');
+ $('filter').hidden=!(area||proof)||k==='DEPOT';
+ $('proofBox').hidden=!proof;$('preview').hidden=!(area||proof);
+ put('pt',area?'Hoek A':proof?'Middelpunt (AFK-plek)':'Bestemming');
+ put('scan',proof?'Tel spawnplekken':'Scan gebied');
  $('block').replaceChildren();
+ if(proof&&state?.proofBlocks)for(const name of state.proofBlocks)$('block').add(new Option(name,name));
+ if(proof&&state?.proofBlocks?.includes('smooth_stone_slab'))$('block').value='smooth_stone_slab';
  if(state?.materials && area){
   const blocks=k==='MINE'?['all','terrain',...new Set([...state.materials,...state.terrain].sort())]:state.materials;
   for(const name of blocks)$('block').add(new Option(name==='all'?'Alle blokken (behalve blacklist)':name==='terrain'?'Terrein en ertsen':name,name));
  }
- put('explain',({DEPOT:'Kies de grenzen van je mijn. De bot zoekt buiten dit gebied een vrije vloer voor je opslag. De mijn zelf blijft intact.',MINE:'Met V ingeschakeld loopt de bot tijdens het graven mee over veilige stroken. Kies nether_bricks voor een Netherfort. Gebruik F7 voor beide hoeken of vul XYZ in.',BUILD:'Vult alleen lucht met één bloksoort uit je hotbar. Begin tegen een bestaande steunwand of vloer.',WALK:'Gebruik de coördinaten van je voeten. Vliegen stel je in bij Locaties. Lopen vereist Baritone.',WAIT:'De speler wacht op de huidige plek. Eén seconde is 20 clientticks.'})[k]);
+ put('explain',({DEPOT:'Kies de grenzen van je mijn. De bot zoekt buiten dit gebied een vrije vloer voor je opslag. De mijn zelf blijft intact.',PROOF:'Vult elke plek waar een mob kan spawnen binnen de bol met het gekozen blok. Hij ziet ook grotten in geladen chunks en graaft er zo nodig zelf heen, alleen door natuurlijke blokken. Vliegen (V) moet aan staan. Tel eerst de plekken om te zien hoeveel blokken je nodig hebt.',MINE:'Met V ingeschakeld loopt de bot tijdens het graven mee over veilige stroken. Kies nether_bricks voor een Netherfort. Gebruik F7 voor beide hoeken of vul XYZ in.',BUILD:'Vult alleen lucht met één bloksoort uit je hotbar. Begin tegen een bestaande steunwand of vloer.',WALK:'Gebruik de coördinaten van je voeten. Vliegen stel je in bij Locaties. Lopen vereist Baritone.',WAIT:'De speler wacht op de huidige plek. Eén seconde is 20 clientticks.'})[k]);
  preview()
 }
 document.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>setKind(b.dataset.type));
@@ -127,7 +138,17 @@ $('prompt').onsubmit=e=>{
  if(q.includes('overworld'))$('dimension').value='minecraft:overworld';
  preview();toast('Ingevuld. Controleer de taak en zet hem in de wachtrij.')
 };
+$('minihud').onclick=()=>run('minihud',{},'MiniHUD-bol gezocht');
+$('addZone').onclick=async()=>{if(await run('proofZone',{name:$('zoneName').value},'Zone toegevoegd'))$('zoneName').value=''};
+let lastSphere=0,lastZones='';
+function refreshProof(s){
+ if(s.sphereId!==lastSphere){lastSphere=s.sphereId;const q=s.spheres?.[0];if(q){setKind('PROOF');$('x').value=q.x;$('y').value=q.y;$('z').value=q.z;$('radius').value=q.radius;$('dimension').value=s.dim;preview();toast('MiniHUD-bol overgenomen: '+[q.x,q.y,q.z].join(' ')+' · straal '+q.radius)}}
+ const zones=s.stations.zones||[],key=JSON.stringify(zones);if(key===lastZones)return;lastZones=key;
+ put('zoneCount',String(zones.length));$('zones').replaceChildren();
+ zones.forEach((z,i)=>{const chip=el('button',z.name+' · '+dim(z.dim)+'  ✕','sub');chip.type='button';chip.title=xyz(z.a)+' → '+xyz(z.b);chip.onclick=()=>run('proofZone',{remove:i});$('zones').append(chip)})
+}
 $('scan').onclick=async()=>{
+ if(kind==='PROOF'){try{const j=read();if(j.dim!==state.dim)throw Error('Tel vanuit de gekozen dimensie.');await run('proofScan',j,'Tellen gestart. De uitkomst verschijnt bij de wachtrij en in het logboek.')}catch(e){toast(e.message)}return}
  try{const j=read();if(j.dim!==state.dim)throw Error('Scan vanuit de gekozen dimensie.');
  if(await run('scan',j,'Terrein gescand')){overview=false;showScan=true;track=true;prevScan=''}}catch(e){toast(e.message)}
 };
@@ -327,9 +348,9 @@ function paint(s){
  const p=s.progress;
  put('message',s.loading?'Terrein laden en voortgang controleren…':s.running&&p?p.info:s.note);
  $('progress').hidden=!p?.total;if(p?.total){$('progress').max=p.total;$('progress').value=p.done+p.skipped}
- put('details',!p?'':p.retry?'Nieuwe poging over '+Math.ceil(p.retry/20)+' s':s.queue[0]?.job.type==='MINE'?
+ put('details',!p?'':p.retry?'Nieuwe poging over '+Math.ceil(p.retry/20)+' s':s.queue[0]?.job.type==='PROOF'?fmt(p.done)+' / '+fmt(p.total)+' spawnplekken afgedekt':s.queue[0]?.job.type==='MINE'?
   fmt(p.done)+' / '+fmt(p.total)+' blokken · '+Number(p.rate||0).toFixed(2).replace('.',',')+' blokken/s · '+fmt(p.picked||0)+' items opgepakt · '+p.skipped+' overgeslagen · '+p.lost+' drops genegeerd':'');
- refreshQueue(s);refreshLocations(s);refreshBlacklist(s);
+ refreshQueue(s);refreshLocations(s);refreshBlacklist(s);refreshProof(s);
  $('inventory').replaceChildren();put('itemCount',Object.keys(s.items).length+' soorten');
  for(const [item,count] of Object.entries(s.items)){let chip=el('span',item.replaceAll('_',' '));chip.append(el('b',fmt(count)));$('inventory').append(chip)}
  $('logs').replaceChildren();

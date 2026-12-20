@@ -6,7 +6,7 @@
 </head>
 <body>
 <header><div class="wrap row">
-<div class="brand"><svg viewBox="0 0 42 43" aria-hidden="true"><path fill="#c6ff79" d="M21 1 40 11 21 21 2 11Z"/><path fill="#80c356" d="M2 14 19 23V42L2 32Z"/><path fill="#548636" d="m23 23 17-9v18l-17 10Z"/><path fill="#122017" d="m11 11 10-5 10 5-10 5-4-2 5-3-3-1-5 3Z"/></svg>AutoPilot <small>0.5.1</small></div>
+<div class="brand"><svg viewBox="0 0 42 43" aria-hidden="true"><path fill="#c6ff79" d="M21 1 40 11 21 21 2 11Z"/><path fill="#80c356" d="M2 14 19 23V42L2 32Z"/><path fill="#548636" d="m23 23 17-9v18l-17 10Z"/><path fill="#122017" d="m11 11 10-5 10 5-10 5-4-2 5-3-3-1-5 3Z"/></svg>AutoPilot <small>0.6.0</small></div>
 <nav><button class="on" data-page="work">Werkplaats</button><button data-page="places">Locaties</button><button data-page="history">Logboek</button></nav>
 <button id="stop" class="danger"><i></i>Noodstop <kbd>F9</kbd></button>
 </div></header>
@@ -27,7 +27,7 @@
 <div class="row"><h2>Nieuwe taak</h2><button class="sub" data-page="places" id="linkPlaces">Locaties</button></div>
 <form id="prompt"><input id="line" autocapitalize="off" autocomplete="off" placeholder="mine 120 74 -80 135 64 -65 met opslag" aria-label="Opdracht"><button class="soft" type="submit">Invullen</button></form>
 <div class="types">
-<button class="on" data-type="MINE">Graven</button><button data-type="BUILD">Bouwen</button><button data-type="DEPOT">Opslag</button><button data-type="WALK">Reizen</button><button data-type="WAIT">Wachten</button>
+<button class="on" data-type="MINE">Graven</button><button data-type="BUILD">Bouwen</button><button data-type="DEPOT">Opslag</button><button data-type="PROOF">Spawnproof</button><button data-type="WALK">Reizen</button><button data-type="WAIT">Wachten</button>
 </div>
 <form id="job">
 <div id="coords">
@@ -38,6 +38,14 @@
 <div class="xyz" id="b"></div></div>
 </div>
 <div class="row" id="filter"><label for="block">Blokkeuze</label><select id="block"></select></div>
+<div id="proofBox" hidden>
+<div class="row"><label for="radius">Straal van de bol</label><input id="radius" type="number" value="128" min="24" max="128"></div>
+<div class="row actions"><button type="button" class="sub" id="minihud">Neem MiniHUD-bol over</button></div>
+<div class="row"><h3>Uitsluitzones</h3><small id="zoneCount">0</small></div>
+<p class="hint">Farms en andere plekken die zo moeten blijven. Markeer twee hoeken met F7, geef een naam en voeg toe. Hier plaatst hij niets en graaft hij nooit doorheen.</p>
+<div class="row"><input id="zoneName" maxlength="28" placeholder="Bijv. Gold farm" aria-label="Naam zone"><button type="button" class="soft" id="addZone">F7-selectie toevoegen</button></div>
+<div id="zones" class="chips"></div>
+</div>
 <div id="storagePlan">
 <div class="row" id="depotToggle"><label for="autoStore">Opslag naast de mijn bouwen</label><label class="switch"><input id="autoStore" type="checkbox"><span></span></label></div>
 <div id="depotChoices" hidden>

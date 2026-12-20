@@ -59,6 +59,10 @@ public final class AutoPilot implements ClientModInitializer {
     private final Deque<Entry> queue=new ArrayDeque<>();
     private final Deque<Line> lines=new ArrayDeque<>();
     private Job.Pos a,b;
+    private Proof proofScan;
+    private String proofBlock="";
+    private List<Proof.Sphere> spheres=List.of();
+    private int sphereId;
     private Entry lastMine;
     private void checkStations(Minecraft c){
         if(stations.chests.isEmpty() || running || owner==null || world==null)return;
@@ -303,6 +307,37 @@ public final class AutoPilot implements ClientModInitializer {
                 Profile.save(profile,stations);
                 log("Reisinstellingen opgeslagen.","info");
             }
+            case "minihud" -> {
+                var found=Proof.minihud(c);
+                if(found.isEmpty()) throw new IllegalArgumentException("Geen ingeschakelde despawn sphere van MiniHUD gevonden in deze dimensie.");
+                var here=owner.blockPosition();
+                spheres=found.stream().sorted(java.util.Comparator.comparingDouble(q->here.distSqr(new BlockPos(q.x(),q.y(),q.z())))).toList();
+                sphereId++;
+                log("MiniHUD • "+found.size()+" despawn sphere(s) gevonden","info");
+            }
+            case "proofZone" -> {
+                if(o.has("remove")){
+                    int i=Job.number(o,"remove",0,63);
+                    if(i>=stations.zones.size()) throw new IllegalArgumentException("Zone is al weg.");
+                    log("Uitsluitzone gewist • "+stations.zones.remove(i).name(),"info");
+                } else {
+                    if(a==null || b==null) throw new IllegalArgumentException("Markeer eerst twee hoeken met F7.");
+                    if(stations.zones.size()>=64) throw new IllegalArgumentException("Maximaal 64 zones.");
+                    String name=o.has("name")?o.get("name").getAsString().trim():"";
+                    if(name.isEmpty())name="Zone "+(stations.zones.size()+1);
+                    if(name.length()>28)name=name.substring(0,28);
+                    stations.zones.add(new Proof.Zone(Stations.dim(c),a,b,name));
+                    log("Uitsluitzone • "+name+" • "+a+" → "+b,"info");
+                }
+                Profile.save(profile,stations);
+            }
+            case "proofScan" -> {
+                if(running) throw new IllegalArgumentException("Pauzeer eerst de actieve taak.");
+                o.addProperty("type","PROOF");
+                var j=Job.parse(o,world.getMinY(),world.getMaxY());
+                proofScan=new Proof(world,Work.pos(j.a()),j.seconds(),List.copyOf(stations.zones));proofBlock=j.block();
+                note="Spawnplekken tellen…";
+            }
             case "scan" -> {
                 if(running) throw new IllegalArgumentException("Taak bezig. De huidige scan wordt automatisch ververst.");
                 o.addProperty("type","MINE");o.addProperty("block","terrain");o.addProperty("confirm",true);
@@ -317,6 +352,7 @@ public final class AutoPilot implements ClientModInitializer {
                 if(!dim.equals(here) && (!stations.fly || !stations.portals.containsKey(here) || !stations.portals.containsKey(dim)))
                     throw new IllegalArgumentException("Schakel vliegen in en registreer beide portaalzijden.");
                 Job j=Job.parse(o,dim.equals(here)?world.getMinY():dim.endsWith("the_nether")?0:-64,dim.equals(here)?world.getMaxY():dim.endsWith("the_nether")?255:319);
+                if(j.type()==Job.Kind.PROOF && !stations.fly) throw new IllegalArgumentException("Zet vliegen aan met V om te spawnproofen.");
                 if(j.type()==Job.Kind.WALK && walker==null && !stations.fly) throw new IllegalArgumentException("Zet vliegen aan bij Locaties of installeer Baritone voor lopen.");
                 var parts=j.pieces();
                 if(queue.size()+parts.size()>QUEUE) throw new IllegalArgumentException("De wachtrij is vol.");
@@ -391,6 +427,19 @@ public final class AutoPilot implements ClientModInitializer {
     private void onEnd(Minecraft c) {
         if(web==null) return;
         tick++;
+        if(proofScan!=null){
+            if(world!=c.level || owner==null)proofScan=null;
+            else if(proofScan.step(500)){
+                int have=0;
+                for(int i=0;i<36;i++){var st=owner.getInventory().getItem(i);
+                    if(!st.isEmpty() && net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(st.getItem()).getPath().equals(proofBlock))have+=st.getCount();}
+                int need=proofScan.spots.size();
+                note="Spawnproof • "+need+" plekken binnen "+proofScan.radius+" blokken • je hebt "+have+" "+proofBlock
+                    +(have<need?" • nog "+(need-have)+" nodig":" • genoeg")
+                    +(proofScan.unloaded.isEmpty()?"":" • "+proofScan.unloaded.size()+" chunks niet geladen, dus waarschijnlijk meer");
+                log(note,"info");proofScan=null;
+            } else note="Spawnplekken tellen • "+proofScan.percent()+"%";
+        }
         if(world==c.level && owner==c.player && owner!=null && world!=null && running && !web.emergency.get()) {
             try {
                 if(loading>0) {
@@ -455,7 +504,7 @@ public final class AutoPilot implements ClientModInitializer {
         s.put("persistent",profile!=null);s.put("session",session); s.put("online",online); s.put("running",running);
         s.put("chunks",atlas.visible());s.put("cached",atlas.remembered());
         s.put("stations",stations); s.put("terrain",Job.TERRAIN); s.put("baritone",walker!=null); s.put("note",note); s.put("queue",queue);
-        s.put("log",lines); s.put("completed",completed); s.put("materials",Job.MATERIALS); s.put("blocks",blocks());
+        s.put("log",lines); s.put("completed",completed); s.put("materials",Job.MATERIALS); s.put("blocks",blocks()); s.put("proofBlocks",Proof.blocks()); s.put("spheres",spheres); s.put("sphereId",sphereId);
         s.put("locations", locations); s.put("markId",markId);s.put("a",a);s.put("b",b);
         if(survey!=null) s.put("survey",survey);
         if(active!=null) {

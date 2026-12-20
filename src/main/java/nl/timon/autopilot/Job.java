@@ -5,7 +5,7 @@ import java.util.*;
 
 /** Immutable, fully specified browser request. No chat or console commands. */
 record Job(Kind type, Pos a, Pos b, int seconds, String block, int depot, boolean unload, boolean autoSize) {
-    enum Kind { WALK, WAIT, MINE, BUILD, DEPOT }
+    enum Kind { WALK, WAIT, MINE, BUILD, DEPOT, PROOF }
     static final List<String> MATERIALS = List.of(
         "stone", "cobblestone", "netherrack", "deepslate", "cobbled_deepslate",
         "dirt", "grass_block", "andesite", "diorite", "granite", "tuff", "basalt",
@@ -49,6 +49,11 @@ record Job(Kind type, Pos a, Pos b, int seconds, String block, int depot, boolea
         if (k == Kind.WAIT) return new Job(k, null, null, number(o, "seconds", 1, 86400), "",0,false,false);
         Pos a = point(o, "", minY, maxY);
         if (k == Kind.WALK) return new Job(k, a, null, 0, "",0,false,false);
+        if (k == Kind.PROOF) {
+            String cover=text(o,"block").replace("minecraft:","");
+            if (!Proof.cover(cover)) throw new IllegalArgumentException("Kies een blok waarop niets kan spawnen, zoals een slab of knop.");
+            return new Job(k, a, null, number(o,"radius",Proof.NEAR,128), cover,0,false,false);
+        }
         Pos b = point(o, "2", minY, maxY);
         String material = k==Kind.DEPOT?"terrain":text(o, "block");
         if (k==Kind.MINE && material.equals("all")) material="all";
@@ -116,6 +121,7 @@ record Job(Kind type, Pos a, Pos b, int seconds, String block, int depot, boolea
             case MINE -> "Graaf • " + (block.equals("terrain")?"terrein":block.equals("all")?"alle blokken":block)+(depot>0?" + opslag ("+(autoSize?"auto":depot)+")":"");
             case DEPOT -> "Opslag naast de mijn ("+depot+")"+(unload?" + lossen":"");
             case BUILD -> "Bouw • " + block;
+            case PROOF -> "Spawnproof • " + seconds + " blokken rond " + a + " • " + block;
         };
     }
 }

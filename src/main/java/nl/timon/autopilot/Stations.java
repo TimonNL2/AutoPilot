@@ -37,6 +37,8 @@ final class Stations {
     final ArrayList<Chest> chests=new ArrayList<>();
     /** Block ids (without minecraft:) that are never mined. */
     final ArrayList<String> blacklist=new ArrayList<>();
+    /** Regions that are never spawnproofed or dug through, such as farms. */
+    final ArrayList<Proof.Zone> zones=new ArrayList<>();
     Farm farm;
     record Portal(Job.Pos gate, Job.Pos exit) {}
     final Map<String,Portal> portals=new HashMap<>();
