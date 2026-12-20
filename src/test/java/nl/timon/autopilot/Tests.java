@@ -29,6 +29,9 @@ public class Tests {
         var path=r.find("n",new int[]{0,70,0},new int[]{200,70,200});
         ok(path!=null && path.size()>80 && Routes.d2(path.getLast(),200,70,200)<=64*64 && Routes.d2(path.getFirst(),0,70,0)<=24*24);
         ok(r.find("n",new int[]{0,70,0},new int[]{-300,70,-300})==null && r.find("o",new int[]{0,70,0},new int[]{200,70,200})==null);
+        int before=r.points();
+        ok(r.erase("n",-5,-5,50,5)>5 && r.points()<before && r.export().get("n").get("e").length%2==0);
+        ok(r.eraseRoute("n",200,100)>0 && r.points()==0 && r.eraseRoute("n",0,0)==0);
         r.pause();r.record("n",500,70,500);r.record("n",900,70,900);
         ok(r.find("n",new int[]{500,70,500},new int[]{900,70,900})==null);
     }

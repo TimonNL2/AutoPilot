@@ -45,6 +45,8 @@ final class Routes {
     private final Map<String,Graph> dims=new HashMap<>();
     private Path file;
     private boolean dirty;
+    /** Bumped on every change, so the dashboard only reloads the map when needed. */
+    int version;
     private String dim;
     private int last=-1;
     private int[] lastPos;
@@ -61,7 +63,7 @@ final class Routes {
         int n=g.near(x,y,z,SNAP);
         if(n<0)n=g.add(x,y,z);
         if(last>=0 && last!=n)g.link(last,n,true);
-        last=n;lastPos=new int[]{x,y,z};dirty=true;
+        last=n;lastPos=new int[]{x,y,z};dirty=true;version++;
     }
     /** The bot or a teleport moved the player: do not join that to a route. */
     void pause(){last=-1;lastPos=null;}
@@ -100,7 +102,48 @@ final class Routes {
     private static double dist(Graph g,int a,int b){var p=g.nodes.get(a);return Math.sqrt(d2(p,g.nodes.get(b)[0],g.nodes.get(b)[1],g.nodes.get(b)[2]));}
 
     int points(){int n=0;for(var g:dims.values())n+=g.nodes.size();return n;}
-    void clear(){dims.clear();pause();dirty=true;save();}
+    void clear(){dims.clear();pause();dirty=true;version++;save();}
+
+    /** All routes as flat arrays per dimension: n=[x,y,z,...], e=[a,b,...]. */
+    Map<String,Map<String,int[]>> export(){
+        var out=new HashMap<String,Map<String,int[]>>();
+        dims.forEach((d,g)->{
+            var n=new int[g.nodes.size()*3];
+            for(int i=0;i<g.nodes.size();i++){var p=g.nodes.get(i);n[i*3]=p[0];n[i*3+1]=p[1];n[i*3+2]=p[2];}
+            var e=new int[g.edges.size()*2];
+            for(int i=0;i<g.edges.size();i++){e[i*2]=g.edges.get(i)[0];e[i*2+1]=g.edges.get(i)[1];}
+            out.put(d,Map.of("n",n,"e",e));
+        });
+        return out;
+    }
+    /** Remove every point inside the x/z rectangle. */
+    int erase(String d,int x1,int z1,int x2,int z2){
+        var g=dims.get(d);if(g==null)return 0;
+        var dead=new HashSet<Integer>();
+        for(int i=0;i<g.nodes.size();i++){var p=g.nodes.get(i);
+            if(p[0]>=Math.min(x1,x2) && p[0]<=Math.max(x1,x2) && p[2]>=Math.min(z1,z2) && p[2]<=Math.max(z1,z2))dead.add(i);}
+        return remove(d,g,dead);
+    }
+    /** Remove the whole connected route nearest to x/z (within 16 blocks). */
+    int eraseRoute(String d,int x,int z){
+        var g=dims.get(d);if(g==null)return 0;
+        int best=-1;long bd=16L*16+1;
+        for(int i=0;i<g.nodes.size();i++){var p=g.nodes.get(i);long a=p[0]-x,c=p[2]-z;if(a*a+c*c<bd){bd=a*a+c*c;best=i;}}
+        if(best<0)return 0;
+        var dead=new HashSet<Integer>();var next=new ArrayDeque<Integer>();next.add(best);dead.add(best);
+        while(!next.isEmpty())for(int m:g.links.getOrDefault(next.poll(),Set.of()))if(dead.add(m))next.add(m);
+        return remove(d,g,dead);
+    }
+    private int remove(String d,Graph g,Set<Integer> dead){
+        if(dead.isEmpty())return 0;
+        var map=new int[g.nodes.size()];var keep=new Graph();
+        for(int i=0;i<g.nodes.size();i++){if(dead.contains(i)){map[i]=-1;continue;}map[i]=keep.nodes.size();keep.nodes.add(g.nodes.get(i));}
+        for(var e:g.edges)if(map[e[0]]>=0 && map[e[1]]>=0)keep.edges.add(new int[]{map[e[0]],map[e[1]]});
+        keep.build();
+        if(keep.nodes.isEmpty())dims.remove(d);else dims.put(d,keep);
+        pause();dirty=true;version++;save();
+        return dead.size();
+    }
 
     void open(Path profile){
         save();dims.clear();pause();dirty=false;

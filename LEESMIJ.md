@@ -164,3 +164,5 @@ De map met broncode bevat `Build.java`, `dependencies.lock` en tests. Open een t
 ## Routes leren
 
 **F8 → Locaties → Routes leren** staat standaard aan. Zolang de bot geen taak uitvoert, onthoudt AutoPilot de wegen die je zelf vliegt of loopt, met om de 4 blokken een punt. Een punt binnen 3 blokken van een bekend punt valt ermee samen. Zo worden wegen die je vaak neemt één route. Bij een reis van meer dan 48 blokken volgt de bot een bekende route als die binnen 24 blokken van hem begint en dicht bij het doel eindigt. Lukt een stuk niet meer, bijvoorbeeld door een nieuw blok, dan zoekt hij zelf verder. De routes staan lokaal naast je locaties, per server en speler. Zelfs honderden routes zijn maar enkele MB. **Wis routes** gooit alles weg.
+
+Op het tabblad **Routes** van het dashboard zie je al je geleerde routes van bovenaf, per dimensie, gekleurd naar hoogte. Sleep om te verschuiven en scroll om te zoomen. Kies **Gebied wissen** en sleep een rechthoek om alle punten daarin te wissen, of kies **Hele route wissen** en klik op een route. Je krijgt altijd eerst een bevestiging.

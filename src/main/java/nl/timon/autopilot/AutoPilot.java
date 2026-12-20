@@ -47,6 +47,7 @@ public final class AutoPilot implements ClientModInitializer {
     private final Rejoin rejoin=new Rejoin();
     private final Meal meal=new Meal(x->log(x,"info"));
     private final Routes routes=new Routes();
+    private int sentRoutes=-1;private long routesAt;
     private int retry,loading;
     private boolean transitioning(){return active!=null && active.inPortal() || loading>0;}
     private boolean blocked(Minecraft c) {
@@ -316,11 +317,20 @@ public final class AutoPilot implements ClientModInitializer {
                 Profile.save(profile,stations);
                 log((on?"Blacklist + ":"Blacklist − ")+block,"info");
             }
+            case "routeErase" -> {
+                var d=o.get("dim").getAsString();
+                int n=o.has("x2")?routes.erase(d,Job.number(o,"x1",-30000000,30000000),Job.number(o,"z1",-30000000,30000000),
+                        Job.number(o,"x2",-30000000,30000000),Job.number(o,"z2",-30000000,30000000))
+                    :routes.eraseRoute(d,Job.number(o,"x1",-30000000,30000000),Job.number(o,"z1",-30000000,30000000));
+                if(n==0)throw new IllegalArgumentException("Geen routepunten op die plek.");
+                log("Routes gewist • "+n+" punten","info");
+                routesAt=0;
+            }
             case "travelSettings" -> {
                 if(o.has("cruise"))stations.cruise=Job.number(o,"cruise",1,3);
                 if(o.has("reconnect"))stations.reconnect=o.get("reconnect").getAsBoolean();
                 if(o.has("learn"))stations.learn=o.get("learn").getAsBoolean();
-                if(o.has("forgetRoutes") && o.get("forgetRoutes").getAsBoolean()){routes.clear();log("Geleerde routes gewist.","info");}
+                if(o.has("forgetRoutes") && o.get("forgetRoutes").getAsBoolean()){routes.clear();routesAt=0;log("Geleerde routes gewist.","info");}
                 Profile.save(profile,stations);
                 log("Reisinstellingen opgeslagen.","info");
             }
@@ -522,7 +532,9 @@ public final class AutoPilot implements ClientModInitializer {
         s.put("returning",rejoin.pending());s.put("attempts",rejoin.attempts());s.put("loading",loading>0);
         s.put("persistent",profile!=null);s.put("session",session); s.put("online",online); s.put("running",running);
         s.put("chunks",atlas.visible());s.put("cached",atlas.remembered());
-        s.put("stations",stations);s.put("routePoints",routes.points()); s.put("terrain",Job.TERRAIN); s.put("baritone",walker!=null); s.put("note",note); s.put("queue",queue);
+        s.put("stations",stations);s.put("routePoints",routes.points());s.put("routeVersion",routes.version);
+        if(routes.version!=sentRoutes && web.watching() && System.nanoTime()-routesAt>4_000_000_000L){
+            web.routes(Map.of("version",routes.version,"dims",routes.export()));sentRoutes=routes.version;routesAt=System.nanoTime();} s.put("terrain",Job.TERRAIN); s.put("baritone",walker!=null); s.put("note",note); s.put("queue",queue);
         s.put("log",lines); s.put("completed",completed); s.put("materials",Job.MATERIALS); s.put("blocks",blocks()); s.put("proofBlocks",Proof.blocks()); s.put("spheres",spheres); s.put("sphereId",sphereId);
         s.put("locations", locations); s.put("markId",markId);s.put("a",a);s.put("b",b);
         if(survey!=null) s.put("survey",survey);

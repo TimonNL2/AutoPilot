@@ -20,9 +20,10 @@ async function run(action,data={},message){
  try{await request(action,data);if(message)toast(message);return true}catch(e){toast(e.message);return false}
 }
 function page(id){
- for(const p of ['work','places','history'])$(p).hidden=p!==id;
+ for(const p of ['work','places','routes','history'])$(p).hidden=p!==id;
  for(const b of document.querySelectorAll('nav button'))b.classList.toggle('on',b.dataset.page===id);
- put('title',({work:'Werkplaats',places:'Locaties',history:'Logboek'})[id]);
+ put('title',({work:'Werkplaats',places:'Locaties',routes:'Routes',history:'Logboek'})[id]);
+ if(id==='routes'){routeFollow=true;loadRoutes(true)}
  scrollTo(0,0)
 }
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset.page));
@@ -377,3 +378,85 @@ async function poll(){
  setTimeout(poll,550)
 }
 setKind(kind);poll()
+
+// Route map: the learned routes seen from above. Drag and scroll to look
+// around; erase an area or a whole route with the chosen mode.
+let routeData=null,routeLoaded=-1,routeFollow=true,routeView={x:0,z:0,scale:2},routeDrag=null;
+const rmap=$('routeMap'),rctx=rmap.getContext('2d');
+async function loadRoutes(force){
+ if(!state||(!force&&state.routeVersion===routeLoaded))return;
+ try{
+  const r=await fetch('/api/routes',{headers:{'Authorization':'Bearer '+auth},cache:'no-store',signal:AbortSignal.timeout(8000)});
+  if(!r.ok)return;routeData=await r.json();routeLoaded=routeData.version??-1;drawRoutes();
+ }catch(e){}
+}
+function routeGraph(){return routeData?.dims?.[$('routeDim').value]}
+function toScreen(x,z){return [(x-routeView.x)*routeView.scale+rmap.width/2,(z-routeView.z)*routeView.scale+rmap.height/2]}
+function toWorld(px,py){return [Math.round((px-rmap.width/2)/routeView.scale+routeView.x),Math.round((py-rmap.height/2)/routeView.scale+routeView.z)]}
+function canvasPoint(e){const b=rmap.getBoundingClientRect();return [(e.clientX-b.left)*rmap.width/b.width,(e.clientY-b.top)*rmap.height/b.height]}
+function drawRoutes(){
+ if($('routes').hidden)return;
+ const g=routeGraph(),w=rmap.width,h=rmap.height;
+ if(routeFollow&&state?.position&&state.dim===$('routeDim').value){routeView.x=state.position.x;routeView.z=state.position.z}
+ rctx.fillStyle='#141a17';rctx.fillRect(0,0,w,h);
+ // Grid every 100 or 1000 blocks, depending on the zoom.
+ const step=routeView.scale>.3?100:1000;rctx.strokeStyle='#222c27';rctx.lineWidth=1;rctx.beginPath();
+ const [x0,z0]=toWorld(0,0),[x1,z1]=toWorld(w,h);
+ for(let x=Math.ceil(x0/step)*step;x<=x1;x+=step){const [sx]=toScreen(x,0);rctx.moveTo(sx,0);rctx.lineTo(sx,h)}
+ for(let z=Math.ceil(z0/step)*step;z<=z1;z+=step){const [,sy]=toScreen(0,z);rctx.moveTo(0,sy);rctx.lineTo(w,sy)}
+ rctx.stroke();
+ let n=0;
+ if(g&&g.n.length){
+  const nd=g.n,ed=g.e;n=nd.length/3;let lo=1e9,hi=-1e9;
+  for(let i=1;i<nd.length;i+=3){lo=Math.min(lo,nd[i]);hi=Math.max(hi,nd[i])}
+  rctx.lineWidth=Math.max(1.5,Math.min(4,routeView.scale));rctx.lineCap='round';
+  for(let i=0;i<ed.length;i+=2){
+   const a=ed[i]*3,b=ed[i+1]*3,[ax,ay]=toScreen(nd[a],nd[a+2]),[bx,by]=toScreen(nd[b],nd[b+2]);
+   if(Math.max(ax,bx)<0||Math.min(ax,bx)>w||Math.max(ay,by)<0||Math.min(ay,by)>h)continue;
+   const t=hi>lo?((nd[a+1]+nd[b+1])/2-lo)/(hi-lo):.5;
+   rctx.strokeStyle=`hsl(${220-220*t},75%,60%)`;rctx.beginPath();rctx.moveTo(ax,ay);rctx.lineTo(bx,by);rctx.stroke();
+  }
+ }
+ if(state?.position&&state.dim===$('routeDim').value){
+  const [px,py]=toScreen(state.position.x,state.position.z);
+  rctx.fillStyle='#f8ffed';rctx.beginPath();rctx.arc(px,py,6,0,7);rctx.fill();
+ }
+ if(routeDrag?.area){
+  rctx.strokeStyle='#ff693c';rctx.setLineDash([6,4]);rctx.lineWidth=2;
+  rctx.strokeRect(routeDrag.sx,routeDrag.sy,routeDrag.ex-routeDrag.sx,routeDrag.ey-routeDrag.sy);rctx.setLineDash([]);
+ }
+ put('routeInfo',fmt(n)+' punten in '+dim($('routeDim').value)+' · midden '+Math.round(routeView.x)+' '+Math.round(routeView.z)+' · '+(routeView.scale>=1?routeView.scale.toFixed(1)+' px per blok':(1/routeView.scale).toFixed(1)+' blokken per px'));
+}
+rmap.onmousedown=e=>{
+ const [sx,sy]=canvasPoint(e),mode=$('routeMode').value;
+ if(mode==='route'){
+  const [x,z]=toWorld(sx,sy);
+  if(confirm('De hele route bij '+x+' '+z+' wissen?'))run('routeErase',{dim:$('routeDim').value,x1:x,z1:z},'Route gewist').then(()=>setTimeout(()=>loadRoutes(true),400));
+  return;
+ }
+ routeDrag={sx,sy,ex:sx,ey:sy,area:mode==='area',vx:routeView.x,vz:routeView.z};
+};
+addEventListener('mousemove',e=>{
+ if(!routeDrag)return;const [ex,ey]=canvasPoint(e);routeDrag.ex=ex;routeDrag.ey=ey;
+ if(!routeDrag.area){routeFollow=false;routeView.x=routeDrag.vx-(ex-routeDrag.sx)/routeView.scale;routeView.z=routeDrag.vz-(ey-routeDrag.sy)/routeView.scale}
+ drawRoutes();
+});
+addEventListener('mouseup',()=>{
+ const d=routeDrag;routeDrag=null;if(!d)return;
+ if(d.area&&Math.abs(d.ex-d.sx)>4&&Math.abs(d.ey-d.sy)>4){
+  const [x1,z1]=toWorld(d.sx,d.sy),[x2,z2]=toWorld(d.ex,d.ey);
+  if(confirm('Alle routepunten tussen '+x1+' '+z1+' en '+x2+' '+z2+' wissen?'))
+   run('routeErase',{dim:$('routeDim').value,x1,z1,x2,z2},'Routes in gebied gewist').then(()=>setTimeout(()=>loadRoutes(true),400));
+ }
+ drawRoutes();
+});
+rmap.onwheel=e=>{
+ e.preventDefault();const [px,py]=canvasPoint(e),[wx,wz]=toWorld(px,py);
+ routeView.scale=Math.min(16,Math.max(.02,routeView.scale*(e.deltaY<0?1.25:.8)));
+ if(!routeFollow){const [nx,nz]=toWorld(px,py);routeView.x+=wx-nx;routeView.z+=wz-nz}
+ drawRoutes();
+};
+$('routeDim').onchange=()=>{routeFollow=state?.dim===$('routeDim').value;drawRoutes()};
+$('routeHome').onclick=()=>{if(state?.dim)$('routeDim').value=state.dim;routeFollow=true;drawRoutes()};
+setInterval(()=>{if(!$('routes').hidden){loadRoutes(false);drawRoutes()}},1000);
+

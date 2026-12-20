@@ -4,6 +4,15 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-20 • 0.7.5 • Routekaart in het dashboard
+
+- Status: KLAAR, nog niet in-game getest.
+- Nieuw tabblad Routes: een canvas met alle geleerde routes per dimensie (kleur naar hoogte, speler als witte stip). Verschuiven, zoomen en "Naar mij".
+- Wissen: Gebied wissen (rechthoek slepen) en Hele route wissen (klik, verbonden deel). Altijd met bevestiging. Acties `routeErase` met x1/z1(/x2/z2).
+- `GET /api/routes` (met hetzelfde token) geeft `{version,dims}`. `AutoPilot.publish()` ververst die alleen als de versie veranderd is en het dashboard openstaat, hooguit om de 4 s.
+- Test: `java Build.java`, 185 controles geslaagd. JS-syntaxis gecontroleerd, en de kaart met testdata gerenderd in headless Edge.
+
+
 ## 2026-12-20 • 0.7.4 • Routes leren, slagplek exact opslaan
 
 - Status: KLAAR, nog niet in-game getest.

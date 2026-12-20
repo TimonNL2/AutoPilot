@@ -6,8 +6,8 @@
 </head>
 <body>
 <header><div class="wrap row">
-<div class="brand"><svg viewBox="0 0 42 43" aria-hidden="true"><path fill="#c6ff79" d="M21 1 40 11 21 21 2 11Z"/><path fill="#80c356" d="M2 14 19 23V42L2 32Z"/><path fill="#548636" d="m23 23 17-9v18l-17 10Z"/><path fill="#122017" d="m11 11 10-5 10 5-10 5-4-2 5-3-3-1-5 3Z"/></svg>AutoPilot <small>0.7.4</small></div>
-<nav><button class="on" data-page="work">Werkplaats</button><button data-page="places">Locaties</button><button data-page="history">Logboek</button></nav>
+<div class="brand"><svg viewBox="0 0 42 43" aria-hidden="true"><path fill="#c6ff79" d="M21 1 40 11 21 21 2 11Z"/><path fill="#80c356" d="M2 14 19 23V42L2 32Z"/><path fill="#548636" d="m23 23 17-9v18l-17 10Z"/><path fill="#122017" d="m11 11 10-5 10 5-10 5-4-2 5-3-3-1-5 3Z"/></svg>AutoPilot <small>0.7.5</small></div>
+<nav><button class="on" data-page="work">Werkplaats</button><button data-page="places">Locaties</button><button data-page="routes">Routes</button><button data-page="history">Logboek</button></nav>
 <button id="stop" class="danger"><i></i>Noodstop <kbd>F9</kbd></button>
 </div></header>
 <main class="wrap">
@@ -107,6 +107,13 @@
 <article><h2>Bediening</h2><p><kbd>F7</kbd> Richt op een blok en markeer hoek A, daarna B.</p><p><kbd>F8</kbd> Open dit lokale dashboard.</p><p><kbd>F9</kbd> Stop de huidige taak en wis de wachtrij.</p><p id="retention"></p><p><kbd>Shift + F8</kbd> Kopieer de tijdelijke link als je browser niet opent. Houd de link privé.</p></article>
 </div>
 </section>
+<section id="routes" hidden><article>
+<div class="row"><h2>Routekaart</h2><div class="row actions"><select id="routeDim" aria-label="Dimensie"><option value="minecraft:overworld">Overworld</option><option value="minecraft:the_nether">Nether</option><option value="minecraft:the_end">End</option></select>
+<select id="routeMode" aria-label="Wat doet klikken"><option value="view">Bekijken</option><option value="area">Gebied wissen</option><option value="route">Hele route wissen</option></select>
+<button class="sub" id="routeHome">Naar mij</button></div></div>
+<canvas id="routeMap" width="1200" height="640" aria-label="Kaart van je geleerde routes, van boven gezien"></canvas>
+<div class="row"><div class="mono inset" id="routeInfo"></div><small>Bekijken: slepen en scrollen · Gebied wissen: sleep een rechthoek · Hele route wissen: klik erop · kleur = hoogte (blauw laag, rood hoog) · witte stip = jij</small></div>
+</article></section>
 <section id="history" hidden><article><div class="row"><h2>Activiteit</h2><small>Laatste 80 meldingen</small></div><div id="logs"></div></article></section>
 <footer>AutoPilot <span>·</span> Fabric 26.3 <span>·</span> Alleen op deze pc</footer>
 </main>
