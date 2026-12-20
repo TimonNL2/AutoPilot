@@ -103,7 +103,7 @@ public class Tests {
         var strip=Strip.near(0,0,5,3,0,0);
         var cells=new java.util.ArrayList<int[]>();
         for(int z=2;z>=0;z--)for(int x=4;x>=0;x--)if(!(z==0 && x<2))cells.add(new int[]{x,z});
-        var front=strip.front(cells,c->c[0],c->c[1],Work.FRONT);
+        var front=strip.front(cells,c->c[0],c->c[1],3);
         ok(front.size()==3 && front.get(0)[0]==2 && front.get(0)[1]==0 && front.get(2)[0]==4 && front.get(2)[1]==0);
         cells.removeIf(c->c[1]==0);
         front=strip.front(cells,c->c[0],c->c[1],2);

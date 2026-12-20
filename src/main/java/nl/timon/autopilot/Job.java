@@ -19,7 +19,10 @@ record Job(Kind type, Pos a, Pos b, int seconds, String block, int depot, boolea
         "nether_gold_ore","ancient_debris","gilded_blackstone","crimson_nylium","warped_nylium",
         "coal_ore","iron_ore","copper_ore","gold_ore","redstone_ore","lapis_ore","diamond_ore","emerald_ore",
         "deepslate_coal_ore","deepslate_iron_ore","deepslate_copper_ore","deepslate_gold_ore",
-        "deepslate_redstone_ore","deepslate_lapis_ore","deepslate_diamond_ore","deepslate_emerald_ore");
+        "deepslate_redstone_ore","deepslate_lapis_ore","deepslate_diamond_ore","deepslate_emerald_ore",
+        // Fences block the way down and are part of the area to clear.
+        "nether_brick_fence","oak_fence","spruce_fence","birch_fence","jungle_fence","acacia_fence",
+        "dark_oak_fence","mangrove_fence","cherry_fence","pale_oak_fence","bamboo_fence","crimson_fence","warped_fence");
     record Pos(int x, int y, int z) {
         @Override public String toString() { return x + " " + y + " " + z; }
     }

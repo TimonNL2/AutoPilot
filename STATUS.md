@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 15:00:00 UTC · BEZIG · Laag voor laag graven
+
+- **Door** Claude op `laag-voor-laag`
+- **Doel en stand** Testversie 0.4.4. `Work.FRONT` is 1: de bot neemt alleen het eerstvolgende blok van de strip. `followStrip` stapt in de net vrijgemaakte cel (pakt de drop op) terwijl het volgende blok al wordt gebroken. Overgeslagen blokken van een laag worden aan het eind van die laag één keer opnieuw geprobeerd. Hekken (nether brick en houten) horen nu bij terrein, zodat de bot er niet meer op vastloopt.
+- **Bestanden** `Work.java`, `Job.java`, `Tests.java`, versienummers, `downloads/0.4.4/`
+- **Controle** `java Build.java` met JDK 25.0.5: 169 controles geslaagd. Nog niet in het spel gezien.
+- **Volgende stap** Timon test 0.4.4 met vliegen aan en meldt of hij blok voor blok naar voren loopt en of er nog blokken overblijven.
+
 ## 2026-12-20 14:50:00 UTC · BEZIG · Laag voor laag graven
 
 - **Door** Claude op `laag-voor-laag`

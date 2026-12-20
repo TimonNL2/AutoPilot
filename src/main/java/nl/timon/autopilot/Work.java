@@ -27,7 +27,7 @@ final class Work {
     private final Depot depot;
     private final boolean storage;
     final String dimension;
-    private final Set<BlockPos> skipped=new HashSet<>();
+    private final Set<BlockPos> skipped=new HashSet<>(), retried=new HashSet<>();
     private final Set<Integer> lost=new HashSet<>();
     private final Map<BlockPos,Integer> tries=new HashMap<>();
     private String crossing;
@@ -358,8 +358,8 @@ final class Work {
         }
         return !(state(p.above()).getBlock() instanceof FallingBlock);
     }
-    /** Cells of the strip that may be broken before the first open cell. */
-    static final int FRONT=3;
+    /** Only the very next cell of the strip: the block right in front. */
+    static final int FRONT=1;
     private void choose() {
         Vec3 eye=mc.player.getEyePosition();
         if(mining){
@@ -535,12 +535,9 @@ final class Work {
     private void followStrip(){
         if(!mining || !stations.fly || steps.isEmpty() || goals!=null || collecting || inPortal()
                 || supplies.busy() || returnPoint!=null || exit!=null || ++sinceBreak>25)return;
-        // Move at the same time as aiming, breaking or awaiting confirmation.
-        // Cut a corner only after the preceding tile is inside pickup range.
-        Vec3 here=mc.player.position();
-        while(steps.size()>1 && here.distanceToSqr(Vec3.atBottomCenterOf(steps.peekFirst()))<.24)
-            steps.removeFirst();
-        if(!flight.stride(steps.peekFirst()))steps.clear();
+        // Step into the cell that was just mined, picking up its drop, while
+        // already breaking the next block of the strip right in front.
+        if(!flight.stride(steps.peekLast()))steps.clear();
     }
     private boolean descend(){
         if(!stations.fly || previousBlock==null || previousBlock.getY()!=layer ||
@@ -662,6 +659,11 @@ final class Work {
             // Drops are collected by walking behind the front. Fetch what is
             // left only once, when the layer is done, then go down.
             if(targets.isEmpty() && layer>=survey.bottom && !layerSwept){
+                // Keep track of skipped blocks: try each one of this layer
+                // once more before the layer counts as done.
+                for(var q:List.copyOf(skipped))
+                    if(q.getY()==layer && retried.add(q) && mc.level.hasChunkAt(q) && matches(q)){skipped.remove(q);targets.add(q);}
+                if(!targets.isEmpty()){visited.clear();log.accept("Laag "+layer+" • "+targets.size()+" overgeslagen blokken opnieuw");return false;}
                 if(++settle<9){info="Drops laten landen";return false;}
                 if(pickup())return false;
                 layerSwept=true;settle=0;
