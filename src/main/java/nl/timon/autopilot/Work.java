@@ -67,6 +67,7 @@ final class Work {
     private int stationary, travelTicks, hold, ackTicks, cooldown, sequence=-1, settle, initialSlot;
     private boolean scanned, digging, acknowledged,verifyLayer;
     private BlockPos current,unconfirmed,returnPoint,previousBlock;
+    private final Map<BlockPos,Integer> pending=new HashMap<>();
     int total, done, itemsPicked;
     private long activeNanos,clock;
     double rate(){return activeNanos<=0 ? 0 : done*1_000_000_000d/activeNanos;}
@@ -147,7 +148,7 @@ final class Work {
             flight.dig(null);
             if((building || mining || storage || job.type()==Job.Kind.PROOF) && mc.player!=null) mc.player.getInventory().setSelectedSlot(initialSlot);
             if(sequence<0) current=null;
-            cooldown=0; visited.clear(); fill=null;
+            cooldown=0; visited.clear(); pending.clear(); fill=null;
             if(restock!=null){try{endRestock();}catch(RuntimeException ignored){restock=null;}}
             if(boxStage==2){boxStage=1;boxTicks=0;boxMenu=null;}
         }
@@ -164,7 +165,7 @@ final class Work {
         sequence=-1;acknowledged=digging=collecting=false;
         current=workStart=lastFeet=pickupPos=null;
         ackTicks=hold=cooldown=settle=pickupWait=layerWait=0;
-        lost.clear();visited.clear();fill=null;restock=null;restockMenu=null;restockStage=0;
+        lost.clear();visited.clear();pending.clear();fill=null;restock=null;restockMenu=null;restockStage=0;
         if(boxStage==2){boxStage=1;boxTicks=0;boxMenu=null;}
         verifyLayer=scanned;
         if(!inPortal() && exit==null && job.type()!=Job.Kind.WALK && job.type()!=Job.Kind.WAIT)
@@ -566,9 +567,12 @@ final class Work {
         Vec3 delta=hit.getLocation().subtract(player.getEyePosition());
         float yaw=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
         float pitch=(float)-Math.toDegrees(Math.atan2(delta.y,delta.horizontalDistance()));
-        float y=Steering.turn(player.getYRot(),yaw,44),x=Steering.turn(player.getXRot(),pitch,38);
+        float y=Steering.turn(player.getYRot(),yaw,mining?70:44),x=Steering.turn(player.getXRot(),pitch,mining?60:38);
         player.setYRot(y);player.setXRot(x);
-        if(Math.abs(Steering.turn(y,yaw,180)-y)>.6 || Math.abs(x-pitch)>.6)return;
+        // The hit point is computed from the eye, so a small leftover angle
+        // does not matter for breaking. Placing stays precise.
+        float tol=mining?2.5f:.6f;
+        if(Math.abs(Steering.turn(y,yaw,180)-y)>tol || Math.abs(x-pitch)>tol)return;
         if(++hold<2 && !mining)return;
         check(hold<=240,"Blok breekt niet. Controleer je tool of bouwrechten.");
         check(player.isWithinBlockInteractionRange(hit.getBlockPos(),0),"Doel buiten bereik.");
@@ -1153,6 +1157,21 @@ final class Work {
                 return true;
             }
             scan();
+        }
+        // Mining: a block the client already shows as gone counts right away,
+        // the next one starts this tick. The server's answer is checked
+        // later; a block that comes back is mined again.
+        if(mining && sequence>=0 && current!=null && state(current).isAir()){
+            pending.put(current,0);sequence=-1;completedBlock();
+        }
+        if(mining && !pending.isEmpty()){
+            for(var it=pending.entrySet().iterator();it.hasNext();){
+                var e=it.next();
+                if(e.setValue(e.getValue()+1)<40)continue;
+                it.remove();
+                var q=e.getKey();
+                if(mc.level.hasChunkAt(q) && matches(q) && (q.getY()==layer || pair && q.getY()==layer-1)){targets.add(q);done--;}
+            }
         }
         if(sequence>=0) {
             info="Controle op "+current.toShortString();

@@ -4,6 +4,14 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-20 • 0.7.8 • Minen weer vlot
+
+- Status: KLAAR, nog niet in-game getest.
+- Melding van timon, met video: het minen ging blok voor blok, met per blok een pauze. Oorzaak: na elke breuk wachtte `Work` op de serverbevestiging (`sequence`/`ack`) voordat hij het volgende blok koos, en het richten wachtte tot de hoek binnen 0,6° lag.
+- Fix: een blok dat de client al als lucht toont, telt meteen, en het volgende blok start in dezelfde tick. De server wordt achteraf gecontroleerd via `pending`: komt een blok na 2 s terug, dan gaat het opnieuw in de doelen. Bij minen draait hij sneller (70°/60° per tick) en hakt hij al binnen 2,5°. Bouwen blijft precies.
+- Test: `java Build.java`, 185 controles geslaagd.
+
+
 ## 2026-12-20 • 0.7.7 • Routes zelf opnemen, kaart met chunks
 
 - Status: KLAAR, nog niet in-game getest.
