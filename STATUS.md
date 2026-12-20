@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 13:54:33 UTC · START · Laag voor laag graven
+
+- **Door** Claude op `main`
+- **Doel en stand** Timon ziet in 0.4.0 dat de bot blokken in willekeurige volgorde sloopt en slecht beweegt. Doel: binnen een laag een vaste slangvolgorde aanhouden, rij voor rij, en pas na de laag omlaag.
+- **Bestanden** Alleen deze voortgangsnotitie
+- **Controle** Nog niet uitgevoerd.
+- **Volgende stap** Volgorde in Work.choose vastleggen op de stripvolgorde en een test toevoegen.
+
 ## 2026-12-20 13:43:43 UTC · KLAAR · Publicatie op GitHub
 
 - **Door** Codex op `main`
