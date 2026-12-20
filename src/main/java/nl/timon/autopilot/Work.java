@@ -312,6 +312,9 @@ final class Work {
             if(mining && !safeToRemoveExceptFeet(p))continue;
             for (var tmp:BlockPos.betweenClosed(p.offset(-3,-2,-3),p.offset(3,1,3))) {
                 if(!canStand(tmp)) continue;
+                // Never pick a spot on top of the block that must go next:
+                // the bot would arrive, be unable to break it and wander off.
+                if(mining && tmp.below().equals(p)) continue;
                 Vec3 eye=Vec3.atBottomCenterOf(tmp).add(0,1.62,0);
                 if(findHit(eye,p)!=null) candidates.add(tmp.immutable());
             }
@@ -326,10 +329,9 @@ final class Work {
             var cells=new ArrayList<>(candidates);
             cells.sort(Comparator.comparingDouble(t->t.distSqr(start)));
             BlockPos best=cells.getFirst();
-            var cluster=new ArrayList<BlockPos>();
-            var anchor=remaining.getFirst();
-            for(var b:BlockPos.betweenClosed(anchor.offset(-3,0,-3),anchor.offset(3,0,3)))
-                if(targets.contains(b))cluster.add(b.immutable());
+            // Rate a spot by the next cells of the strip it can reach, so the
+            // bot positions itself along the row instead of near any block.
+            var cluster=strip.front(targets,BlockPos::getX,BlockPos::getZ,8);
             double min=Double.MAX_VALUE;
             for(var cell:cells.subList(0,Math.min(56,cells.size()))){
                 Vec3 eye=Vec3.atBottomCenterOf(cell).add(0,1.62,0);

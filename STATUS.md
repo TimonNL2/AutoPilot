@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 14:20:00 UTC · BEZIG · Laag voor laag graven
+
+- **Door** Claude op `laag-voor-laag`
+- **Doel en stand** Testversie 0.4.1 gebouwd. Naast de vaste slangvolgorde in Work.choose kiest relocate nu een werkplek op basis van de volgende 8 cellen van de strip, in plaats van alle blokken binnen 3 blokken. De bot gaat ook nooit meer boven op het blok staan dat als volgende weg moet; daardoor bleef hij eerder heen en weer zoeken en sloeg hij blokken over.
+- **Bestanden** `Work.java`, `Build.java`, `fabric.mod.json`, `web/index.html`, `downloads/0.4.1/`
+- **Controle** `java Build.java` met JDK 25.0.5 op Windows: 166 controles geslaagd. Nog niet in het spel gezien.
+- **Volgende stap** Timon test 0.4.1 in een testwereld met een gebied van 6x5x3 en meldt of de volgorde en de beweging kloppen. Daarna een meetverslag schrijven en mergen.
+
 ## 2026-12-20 13:55:29 UTC · BEZIG · Laag voor laag graven
 
 - **Door** Claude op `laag-voor-laag`
