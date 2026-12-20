@@ -67,7 +67,7 @@ public class Tests {
             boolean smooth=true;
             while(x<36-.00001 && ++ticks<200){
                 double v=Steering.step(36-x,last,Steering.limit(mode));
-                if(v<=0 || v>Steering.limit(mode) || v>last+.10001 || x+v>36.00001)smooth=false;
+                if(v<=0 || v>Steering.limit(mode) || v>last+.12001 || x+v>36.00001)smooth=false;
                 x+=v;last=v;
             }
             ok(smooth && Math.abs(36-x)<.00001);

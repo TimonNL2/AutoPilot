@@ -76,7 +76,7 @@ class Build {
         var proc=new ProcessBuilder(Path.of(System.getProperty("java.home"),"bin","java").toString(),
             "-ea","-cp",String.join(File.pathSeparator,jars)+File.pathSeparator+"src/main/resources","nl.timon.autopilot.Tests");
         if(proc.inheritIO().start().waitFor()!=0)throw new IllegalStateException("Tests mislukt.");
-        Path out=build.resolve("AutoPilot-0.6.9-mc26.3.jar");
+        Path out=build.resolve("AutoPilot-0.7.0-mc26.3.jar");
         try(var dest=new JarOutputStream(Files.newOutputStream(out))){pack(dest,classes);pack(dest,Path.of("src/main/resources"));}
         System.out.println(out+"  SHA-256 "+sha(out));
     }

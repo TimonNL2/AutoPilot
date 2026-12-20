@@ -18,6 +18,8 @@ final class Flight implements Walker {
     private float originalSpeed,assignedSpeed;
     private net.minecraft.world.level.GameType mode;
     private int stuck,blocked,cruise=2;
+    // Travelling far: stricter about lava under the route.
+    private boolean cautious;
     private Vec3 velocity=Vec3.ZERO,previous;
     void speed(int value){cruise=value;}
     private record Node(BlockPos p,Node prev,int cost,int h) {}
@@ -190,6 +192,7 @@ final class Flight implements Walker {
         path.clear();
         var open=new PriorityQueue<Node>(Comparator.<Node>comparingInt(n->n.cost+n.h*3/2).thenComparingInt(Node::h));
         var seen=new HashSet<BlockPos>();
+        boolean nether=mc.level.dimension().identifier().getPath().equals("the_nether");
         Node best=new Node(start,null,0,dist(start)); open.add(best);seen.add(start);
         for(int i=0;i<BUDGET && !open.isEmpty();i++){
             Node n=open.remove();
@@ -200,7 +203,7 @@ final class Flight implements Walker {
                 if(!seen.add(p) || !passable(p)) continue;
                 // Slightly prefer open space over hugging walls and floors.
                 // Digging is allowed but costs much more than flying around.
-                int extra=(snug(p)?1:0)+12*solid(p)+(hugs(p)?4:0);
+                int extra=(snug(p)?1:0)+12*solid(p)+(hugs(p)?4:0)+lava(p)+(nether?Math.max(0,112-p.getY())/16:0);
                 open.add(new Node(p,n,n.cost+2+extra,2*dist(p)));
             }
         }
@@ -211,6 +214,23 @@ final class Flight implements Walker {
             throw new IllegalStateException("Geen vrije vliegroute naar "+target.toShortString()+".");
         }
         for(var n=best;n.prev!=null;n=n.prev) path.addFirst(n.p);
+    }
+    /** Keep away from lava lakes: a rubber band from the server could
+     *  otherwise drop the player into one. */
+    private int lava(BlockPos p){
+        if(target!=null && dist(p)<=2)return 0;
+        int cost=0;
+        for(int i=1;i<=6;i++){
+            var s=atlas.known(mc.level,p.below(i));
+            if(s==null)break;
+            if(s.getBlock()==Blocks.LAVA){cost+=i<=3?30:10;break;}
+            if(!s.isAir())break;
+        }
+        for(var d:Direction.Plane.HORIZONTAL)for(int i=0;i<2;i++){
+            var s=atlas.known(mc.level,p.relative(d).below(i));
+            if(s!=null && s.getBlock()==Blocks.LAVA){cost+=10;return cost;}
+        }
+        return cost;
     }
     /** Right on the ground while there is room to fly a block higher. */
     private boolean hugs(BlockPos p){
@@ -248,6 +268,11 @@ final class Flight implements Walker {
                     probe.set(bx,first-1,bz);
                     if(!level.hasChunkAt(probe) || !level.getWorldBorder().isWithinBounds(probe))return false;
                     var base=level.getBlockState(probe);
+                    if(cautious)for(int k=2;k<=3 && base.isAir();k++){
+                        var deeper=level.getBlockState(probe.below(k-1));
+                        if(deeper.is(Blocks.LAVA))return false;
+                        if(!deeper.isAir())break;
+                    }
                     if(base.is(Blocks.LAVA) || base.is(Blocks.MAGMA_BLOCK) || base.is(Blocks.FIRE)
                         || base.is(Blocks.SOUL_FIRE) || base.is(Blocks.CACTUS) || base.is(Blocks.CAMPFIRE))return false;
                     for(int by=first;by<=top;by++){
@@ -341,7 +366,7 @@ final class Flight implements Walker {
         BlockPos best=null;
         int count=0;
         for(BlockPos b:path){
-            if(++count>14)break;
+            if(++count>24)break;
             if(!clear(here,Vec3.atBottomCenterOf(b)))break;
             best=b;
         }
@@ -366,6 +391,7 @@ final class Flight implements Walker {
         if(target==null)return false;
         var player=mc.player;
         Vec3 here=player.position(),end=point(target);
+        cautious=here.distanceToSqr(end)>12*12;
         // Do not finish a descent a few centimetres above a solid work
         // floor. Even a small gap would cause the airborne mining penalty.
         double flat=(here.x-end.x)*(here.x-end.x)+(here.z-end.z)*(here.z-end.z);

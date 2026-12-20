@@ -4,6 +4,16 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-20 • 0.7.0 • Hoog vliegen in de Nether, weg van lava, vloeiender en sneller
+
+- Status: KLAAR, nog niet in-game getest.
+- Op wens van timon: de server zette hem soms terug, lager, waardoor hij in een lavameer kon belanden.
+- A* in `Flight.plan()` geeft strafpunten voor lava tot 6 blokken onder de route (30 punten bij 3 blokken of minder) en voor lava ernaast. In de Nether kost vliegen onder y 112 extra, dus hij blijft zo hoog mogelijk.
+- Bij reizen van meer dan 12 blokken keurt `clear()` ook rechte stukken af met lava tot 3 blokken onder het lichaam.
+- Vloeiender: de bot kijkt bij het afsnijden van de route 24 knooppunten vooruit in plaats van 14, en versnelt met 0,12 in plaats van 0,10 per tick. Sneller: 10, 15 en 20 b/s in plaats van 8, 12 en 16.
+- Test: `java Build.java`, 178 controles geslaagd.
+
+
 ## 2026-12-20 • 0.6.9 • Portaal pas controleren als hij er dichtbij is
 
 - Status: KLAAR, nog niet in-game getest.
