@@ -51,7 +51,7 @@ final class Work {
     int skipped(){return skipped.size();}
     int ignored(){return lostDrops;}
     boolean inPortal(){return crossing!=null;}
-    boolean ownsScreen(){return supplies!=null && supplies.ownsScreen() || depot!=null && depot.ownsScreen();}
+    boolean ownsScreen(){return supplies!=null && supplies.ownsScreen() || depot!=null && depot.ownsScreen() || ownsRestock();}
     boolean arrival(String dim){
         if(!dim.equals(crossing) || !waitingGate || !stations.portals.containsKey(dim))return false;
         crossing=null; waitingGate=false; goals=null; flight.stop();
@@ -146,6 +146,7 @@ final class Work {
             if((building || mining || storage || job.type()==Job.Kind.PROOF) && mc.player!=null) mc.player.getInventory().setSelectedSlot(initialSlot);
             if(sequence<0) current=null;
             cooldown=0; visited.clear(); fill=null;
+            if(restock!=null){try{endRestock();}catch(RuntimeException ignored){restock=null;}}
         }
     }
     // Only logical task state survives a broken connection. Drop packet
@@ -160,7 +161,7 @@ final class Work {
         sequence=-1;acknowledged=digging=collecting=false;
         current=workStart=lastFeet=pickupPos=null;
         ackTicks=hold=cooldown=settle=pickupWait=layerWait=0;
-        lost.clear();visited.clear();fill=null;
+        lost.clear();visited.clear();fill=null;restock=null;restockMenu=null;restockStage=0;
         verifyLayer=scanned;
         if(!inPortal() && exit==null && job.type()!=Job.Kind.WALK && job.type()!=Job.Kind.WAIT)
             returnPoint=feet.immutable();
@@ -799,6 +800,7 @@ final class Work {
                 return true;
             }
         }
+        if(!proofTodo.isEmpty() && (restock!=null || coverCount()==0) && restockTick())return false;
         if(spot==null){
             if(proofTodo.isEmpty()){
                 // Our own tunnels and newly loaded chunks: scan again.
@@ -837,8 +839,9 @@ final class Work {
             beginWalk(spots.subList(0,Math.min(10,spots.size())));
             return false;
         }
+        if(coverCount()==0 && restockTick())return false;
         int slot=coverSlot();
-        check(slot>=0,"Geen "+job.block()+" meer. Nog ongeveer "+proofTodo.size()+" nodig. Vul aan en hervat.");
+        check(slot>=0,"Geen "+job.block()+" meer en geen bron met dit blok. Nog ongeveer "+proofTodo.size()+" nodig. Vul aan of zet een kist op Bron AAN en hervat.");
         var player=mc.player;
         player.getInventory().setSelectedSlot(slot);
         aim(hit.getLocation());
@@ -852,6 +855,58 @@ final class Work {
         player.swing(InteractionHand.MAIN_HAND,anim,false);
         placeWait=1;
         return false;
+    }
+    // ---- Restocking spawnproof material from a nearby source chest ---------
+    private Stations.Chest restock;
+    private net.minecraft.world.inventory.AbstractContainerMenu restockMenu;
+    private int restockStage, restockTicks, restockDelay, restockTaken;
+    private final Set<Stations.Chest> restockTried=new HashSet<>();
+    private boolean ownsRestock(){
+        return restock!=null && restockStage>=1 && mc.player!=null && restock.matches(mc.player.containerMenu)
+            && (restockMenu==null || restockMenu==mc.player.containerMenu);
+    }
+    private void endRestock(){
+        if(ownsRestock())mc.player.closeContainer();
+        restock=null;restockMenu=null;restockStage=restockTicks=restockDelay=0;
+    }
+    /** True while fetching cover blocks. Only chests marked Bron AAN are used. */
+    private boolean restockTick(){
+        if(restock==null){
+            var here=mc.player.blockPosition();
+            restock=stations.chests.stream().filter(b->b.source() && b.dim().equals(dimension) && !restockTried.contains(b))
+                .min(Comparator.comparingDouble(b->pos(b.stand()).distSqr(here))).orElse(null);
+            if(restock==null)return false;
+            restockTried.add(restock);restockStage=0;restockTaken=0;
+            log.accept("Spawnproofblokken halen uit bron • "+restock.box());
+        }
+        if(restockStage==0){
+            var stand=pos(restock.stand());
+            if(!mc.player.blockPosition().equals(stand)){info="Naar de bron voor "+job.block();beginWalk(List.of(stand));return true;}
+            check(stations.valid(mc,restock) && restock.source(),"Bron gewijzigd of uitgezet.");
+            flight.stop();
+            Containers.open(mc,pos(restock.box()));
+            restockStage=1;restockTicks=0;return true;
+        }
+        info="Spawnproofblokken uit de bron halen";
+        check(++restockTicks<200,"Bron reageert niet.");
+        var menu=mc.player.containerMenu;
+        if(!restock.matches(menu) || !AutoPilot.ready(menu))return true;
+        if(restockMenu==null){restockMenu=menu;restockDelay=3;return true;}
+        if(restockDelay>0){restockDelay--;return true;}
+        int want=proofTodo.size()+16-coverCount();
+        if(want>0 && mc.player.getInventory().getFreeSlot()>=0){
+            for(int i=0;i<menu.slots.size()-36;i++){
+                var st=menu.getSlot(i).getItem();
+                if(st.isEmpty() || !st.getComponentsPatch().isEmpty() || !menu.getSlot(i).mayPickup(mc.player)
+                    || !BuiltInRegistries.ITEM.getKey(st.getItem()).getPath().equals(job.block()))continue;
+                restockTaken+=st.getCount();
+                Containers.click(mc,menu,i,0,net.minecraft.world.inventory.ContainerInput.QUICK_MOVE);
+                restockDelay=3;restockTicks=0;return true;
+            }
+        }
+        if(restockTaken>0){log.accept("Uit bron • "+restockTaken+" × "+job.block());restockTried.clear();}
+        endRestock();
+        return coverSlot()>=0 || restockTick();
     }
     private void followStrip(){
         if(!mining || !stations.fly || steps.isEmpty() || goals!=null || collecting || inPortal()

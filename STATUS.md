@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 16:45:00 UTC · BEZIG · Spawnproofen
+
+- **Door** Claude op `laag-voor-laag`
+- **Doel en stand** Testversie 0.6.2. `Work.restockTick` haalt spawnproofblokken uit de dichtstbijzijnde kist met Bron AAN in dezelfde dimensie zodra de inventory er geen meer heeft: erheen vliegen, openen, met shift-klik stapels van het gekozen blok pakken (nog nodig + 16), sluiten. Probeert zo nodig de volgende bron. Alleen kisten met expliciete brontoestemming.
+- **Bestanden** `Work.java`, `LEESMIJ.md`, versienummers, `downloads/0.6.2/`
+- **Controle** `java Build.java` met JDK 25.0.5: 176 controles geslaagd. Nog niet in het spel gezien.
+- **Volgende stap** Timon zet een kist met slabs op Bron AAN en test spawnproofen met een lege inventory.
+
 ## 2026-12-20 16:35:00 UTC · BEZIG · Graven onder het Nether-dak
 
 - **Door** Claude op `laag-voor-laag`
