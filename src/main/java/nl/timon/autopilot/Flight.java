@@ -203,7 +203,7 @@ final class Flight implements Walker {
                 if(!seen.add(p) || !passable(p)) continue;
                 // Slightly prefer open space over hugging walls and floors.
                 // Digging is allowed but costs much more than flying around.
-                int extra=(snug(p)?1:0)+12*solid(p)+(hugs(p)?4:0)+lava(p)+(nether?Math.max(0,112-p.getY())/16:0);
+                int extra=(snug(p)?1:0)+12*solid(p)+(hugs(p)?4:0)+lava(p)+(nether?band(p.getY()):0);
                 open.add(new Node(p,n,n.cost+2+extra,2*dist(p)));
             }
         }
@@ -215,6 +215,9 @@ final class Flight implements Walker {
         }
         for(var n=best;n.prev!=null;n=n.prev) path.addFirst(n.p);
     }
+    /** Nether travel stays between y 65 and 90 where it can: above the
+     *  lava lakes at 31, below the crowded upper caves and the roof. */
+    static int band(int y){return y<65?(65-y+3)/4:y>90?(y-90+3)/4:0;}
     /** Keep away from lava lakes: a rubber band from the server could
      *  otherwise drop the player into one. */
     private int lava(BlockPos p){

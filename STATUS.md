@@ -4,6 +4,13 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-20 • 0.7.1 • Nether-vlieghoogte tussen y 65 en 90
+
+- Status: KLAAR, nog niet in-game getest.
+- Op wens van timon: `Flight.band()` vervangt de voorkeur voor "zo hoog mogelijk". Onder y 65 en boven y 90 kost elke stap 1 punt extra per 4 blokken afwijking.
+- Test: `java Build.java`, 179 controles geslaagd.
+
+
 ## 2026-12-20 • 0.7.0 • Hoog vliegen in de Nether, weg van lava, vloeiender en sneller
 
 - Status: KLAAR, nog niet in-game getest.

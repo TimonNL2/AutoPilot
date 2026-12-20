@@ -18,6 +18,7 @@ public class Tests {
         catch(IllegalArgumentException expected){checks++;}
     }
     static void meals(){
+        ok(Flight.band(70)==0 && Flight.band(65)==0 && Flight.band(90)==0 && Flight.band(40)>Flight.band(60) && Flight.band(110)>0);
         ok(Meal.hungry(14,20f) && !Meal.hungry(15,20f) && Meal.hungry(19,10f) && !Meal.hungry(20,5f));
         ok(Meal.safe("cooked_beef") && Meal.safe("bread") && !Meal.safe("rotten_flesh") && !Meal.safe("chorus_fruit")
             && !Meal.safe("enchanted_golden_apple") && !Meal.safe("chicken"));
