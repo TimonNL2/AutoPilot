@@ -6,7 +6,7 @@
 </head>
 <body>
 <header><div class="wrap row">
-<div class="brand"><svg viewBox="0 0 42 43" aria-hidden="true"><path fill="#c6ff79" d="M21 1 40 11 21 21 2 11Z"/><path fill="#80c356" d="M2 14 19 23V42L2 32Z"/><path fill="#548636" d="m23 23 17-9v18l-17 10Z"/><path fill="#122017" d="m11 11 10-5 10 5-10 5-4-2 5-3-3-1-5 3Z"/></svg>AutoPilot <small>0.7.3</small></div>
+<div class="brand"><svg viewBox="0 0 42 43" aria-hidden="true"><path fill="#c6ff79" d="M21 1 40 11 21 21 2 11Z"/><path fill="#80c356" d="M2 14 19 23V42L2 32Z"/><path fill="#548636" d="m23 23 17-9v18l-17 10Z"/><path fill="#122017" d="m11 11 10-5 10 5-10 5-4-2 5-3-3-1-5 3Z"/></svg>AutoPilot <small>0.7.4</small></div>
 <nav><button class="on" data-page="work">Werkplaats</button><button data-page="places">Locaties</button><button data-page="history">Logboek</button></nav>
 <button id="stop" class="danger"><i></i>Noodstop <kbd>F9</kbd></button>
 </div></header>
@@ -99,6 +99,9 @@
 <div class="mono inset" id="bar"></div></article>
 <article><div class="row"><h2>Opnieuw verbinden</h2><label class="switch"><input type="checkbox" id="reconnect" aria-label="Opnieuw verbinden na een onderbreking"><span></span></label></div>
 <p id="rejoinHint"></p><div class="mono inset" id="rejoinState"></div></article>
+<article><div class="row"><h2>Routes leren</h2><label class="switch"><input type="checkbox" id="learn" aria-label="Routes leren van je eigen vluchten"><span></span></label></div>
+<p>Onthoudt op de achtergrond de wegen die je zelf vliegt of loopt, met een punt om de paar blokken. Vaak gebruikte wegen smelten samen. Bij reizen volgt de bot een bekende weg als die in de buurt begint en eindigt.</p>
+<div class="row"><div class="mono inset" id="routeState"></div><button class="sub" id="forgetRoutes">Wis routes</button></div></article>
 <article><h2>Netherportaal</h2><p>Ga op de grond vlak voor een actief portaal staan, sla deze kant op en loop er zelf door. Doe hetzelfde aan de overkant. Houd beide uitgangen vrij. Voor automatisch oversteken moet vliegen aan staan.</p>
 <div id="gates"></div><div class="row actions"><button data-set="portal" class="primary">Deze kant opslaan</button><button class="sub" data-set="clearPortals">Wis paar</button></div></article>
 <article><h2>Bediening</h2><p><kbd>F7</kbd> Richt op een blok en markeer hoek A, daarna B.</p><p><kbd>F8</kbd> Open dit lokale dashboard.</p><p><kbd>F9</kbd> Stop de huidige taak en wis de wachtrij.</p><p id="retention"></p><p><kbd>Shift + F8</kbd> Kopieer de tijdelijke link als je browser niet opent. Houd de link privé.</p></article>

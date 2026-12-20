@@ -121,6 +121,7 @@ De bot kijkt bij het openen in elke toegestane shulker. In een lege box begint h
 - Bij circa 15% duurzaamheid gebruikt hij een betere reservetool of probeert hij een Mending-tool te repareren.
 - Staat de XP-farm in een andere dimensie, dan reist hij via je geregistreerde portaal (beide kanten registreren, vliegen aan) heen en terug. Bij de farm repareert hij ook je andere versleten Mending-spullen voordat hij teruggaat.
 - Ook een guardian-farm werkt: staat er geen mob precies onder je kruis, dan slaat hij de monster binnen bereik die het dichtst bij je opgeslagen kijkrichting zit.
+- **Slagplek opslaan** neemt je exacte positie en kijkhoek over, ook als je zweeft of op een slab staat. Bij het repareren gaat hij precies daar staan.
 - Eten gaat vanzelf: bij honger (14 of lager) of lage gezondheid eet hij veilig eten uit je inventory. Rotten flesh, spider eye, rauwe kip, chorus fruit, pufferfish en gouden appels laat hij liggen.
 - Sta op de exacte slagplek bij je XP-farm, kijk naar het punt waar de mobs voor je kruis komen en klik **Slagplek opslaan**. Gebruik een afgesloten killing chamber. Houd een bruikbaar zwaard in de hotbar en je tweede hand leeg.
 - De bot kan de beschadigde tool tijdelijk in de tweede hand nemen en met het zwaard slaan. Zonder vrij tweedehandslot of zwaard probeert hij met de tool zelf te slaan zolang deze genoeg duurzaamheid heeft.
@@ -159,3 +160,7 @@ Op gewone multiplayerverbindingen bewaart AutoPilot kisten, de XP-plek en beide 
 De mod gebruikt een lokaal HTTP-dashboard op 127.0.0.1 met een vrije poort van 8765 tot en met 8784. De tijdelijke sleutel in de F8-link is alleen voor de huidige client. Er is geen cloudaccount, externe AI, webhosting of serverplugin nodig. Publiceer de poort niet. De pagina toont de laatste 80 gebeurtenissen. In `logs/latest.log` staan uitgebreidere meldingen. Deel bij een probleem de fout, de taak, het logboek en je modversies. Verwijder privégegevens en tijdelijke links.
 
 De map met broncode bevat `Build.java`, `dependencies.lock` en tests. Open een terminal in die map met JDK 25 en voer `java Build.java` uit. Op Windows kun je ook `build.bat` gebruiken. De eerste build haalt de vastgelegde bibliotheken op en verifieert SHA-256. De JAR verschijnt onder `build`. De mod compileert rechtstreeks tegen de officiële, leesbare 26.3-klassen. Minecraft, Fabric en Baritone zijn niet in de mod verpakt.
+
+## Routes leren
+
+**F8 → Locaties → Routes leren** staat standaard aan. Zolang de bot geen taak uitvoert, onthoudt AutoPilot de wegen die je zelf vliegt of loopt, met om de 4 blokken een punt. Een punt binnen 3 blokken van een bekend punt valt ermee samen. Zo worden wegen die je vaak neemt één route. Bij een reis van meer dan 48 blokken volgt de bot een bekende route als die binnen 24 blokken van hem begint en dicht bij het doel eindigt. Lukt een stuk niet meer, bijvoorbeeld door een nieuw blok, dan zoekt hij zelf verder. De routes staan lokaal naast je locaties, per server en speler. Zelfs honderden routes zijn maar enkele MB. **Wis routes** gooit alles weg.

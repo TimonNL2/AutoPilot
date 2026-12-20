@@ -37,6 +37,8 @@ $('fly').onchange=$('flightSpeed').onchange=async()=>{
 };
 $('cruise').onchange=()=>run('travelSettings',{cruise:Number($('cruise').value)},'Kruissnelheid aangepast');
 $('reconnect').onchange=()=>run('travelSettings',{reconnect:$('reconnect').checked},'Verbindingsinstelling aangepast');
+$('learn').onchange=()=>run('travelSettings',{learn:$('learn').checked},'Routes leren aangepast');
+$('forgetRoutes').onclick=()=>{if(confirm('Alle geleerde routes wissen?'))run('travelSettings',{forgetRoutes:true},'Routes gewist');};
 $('depotCount').add(new Option('Auto · 1–8','auto'));
 for(let n=1;n<=8;n++)$('depotCount').add(new Option(String(n),n));
 $('depotCount').value='auto';
@@ -276,6 +278,8 @@ function refreshLocations(s){
  $('cruise').disabled=false;
  $('reconnect').checked=st.reconnect&&s.persistent;
  $('reconnect').disabled=!s.persistent;
+ $('learn').checked=st.learn;
+ put('routeState',st.learn?(s.routePoints||0)+' routepunten bewaard':'Routes leren staat uit · '+(s.routePoints||0)+' punten bewaard');
  put('rejoinHint',s.persistent?'Na een kick of verbindingsfout probeert de bot tijdens een taak opnieuw in te loggen op dezelfde server. Houd Minecraft open. Kies Noodstop om te annuleren.':'Deze optie is beschikbaar op een multiplayerserver. In singleplayer blijft de wachtrij in deze wereld.');
  put('rejoinState',!s.persistent?'Singleplayer':st.reconnect?'Eerste poging na 5 s · maximaal 5 pogingen':'Automatisch verbinden staat uit');
  $('flightSpeed').value=String(st.flySpeed);

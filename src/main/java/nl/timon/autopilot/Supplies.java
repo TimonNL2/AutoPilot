@@ -196,7 +196,7 @@ final class Supplies {
         if(repair>=0) {
             require(stations.farm!=null,"Gereedschap bijna stuk. Registreer een XP-plek of pak een reservetool.");
             toolSlot=toHotbar(repair); tool=item(toolSlot).getItem(); wear=item(toolSlot).getDamageValue();
-            returnDim=Stations.dim(mc); back=Flight.feet(mc.player); phase=Phase.REPAIR; ticks=hitDelay=0;
+            returnDim=Stations.dim(mc); back=Flight.feet(mc.player); phase=Phase.REPAIR; ticks=hitDelay=0; settle=0;
             log.accept("Naar XP-farm • "+item(toolSlot).getHoverName().getString());
             return false;
         }
@@ -268,10 +268,26 @@ final class Supplies {
         closeBox(); box++; phase=Phase.STORAGE;
         if(box>=order.size()) {storageRetry=600;phase=Phase.RETURN;log.accept("Geen passende ruimte meer. Gelost • "+transferred+" items. Rest blijft bij je.");}
     }
+    private int settle;
     private void repair(){
         var player=mc.player;
         var f=stations.farm;
         player.setYRot(f.yaw());player.setXRot(f.pitch());
+        if(f.exact() && settle<100){
+            // Take the exact saved position, to the centimetre.
+            var off=new Vec3(f.x(),f.y(),f.z()).subtract(player.position());
+            if(off.lengthSqr()>.0016){
+                settle++;
+                if(off.y>.01 || !player.onGround())player.getAbilities().flying=true;
+                var v=off.scale(.5);
+                if(v.length()>.25)v=v.normalize().scale(.25);
+                player.setDeltaMovement(v);
+                info="Op de slagplek gaan staan";
+                return;
+            }
+            settle=100;
+        }
+        if(f.exact())player.setDeltaMovement(Vec3.ZERO);
         if(ticks==0 && !swapped) {
             sword=-1;
             if(player.getOffhandItem().isEmpty()) for(int i=0;i<9;i++) {

@@ -17,6 +17,21 @@ public class Tests {
         try {Job.parse(o,-64,319);throw new AssertionError("Onverwacht geaccepteerd: "+o);}
         catch(IllegalArgumentException expected){checks++;}
     }
+    static void routes(){
+        var r=new Routes();
+        // An L-shaped trip flown by hand, then a second trip 2 blocks beside it.
+        for(int x=0;x<=200;x++)r.record("n",x,70,0);
+        for(int z=0;z<=200;z++)r.record("n",200,70,z);
+        int first=r.points();
+        r.pause();
+        for(int x=0;x<=200;x++)r.record("n",x,71,2);
+        ok(first>90 && r.points()<first+10);
+        var path=r.find("n",new int[]{0,70,0},new int[]{200,70,200});
+        ok(path!=null && path.size()>80 && Routes.d2(path.getLast(),200,70,200)<=64*64 && Routes.d2(path.getFirst(),0,70,0)<=24*24);
+        ok(r.find("n",new int[]{0,70,0},new int[]{-300,70,-300})==null && r.find("o",new int[]{0,70,0},new int[]{200,70,200})==null);
+        r.pause();r.record("n",500,70,500);r.record("n",900,70,900);
+        ok(r.find("n",new int[]{500,70,500},new int[]{900,70,900})==null);
+    }
     static void meals(){
         ok(Flight.band(70)==0 && Flight.band(65)==0 && Flight.band(90)==0 && Flight.band(40)>Flight.band(60) && Flight.band(110)>0);
         ok(Meal.hungry(14,20f) && !Meal.hungry(15,20f) && Meal.hungry(19,10f) && !Meal.hungry(20,5f));
@@ -252,6 +267,6 @@ public class Tests {
         }
     }
     public static void main(String[] args) throws Exception {
-        jobs();plans();meals();flight();cruiseAndRejoin();miningRoute();access();http();System.out.println(checks+" controles geslaagd.");
+        jobs();plans();meals();routes();flight();cruiseAndRejoin();miningRoute();access();http();System.out.println(checks+" controles geslaagd.");
     }
 }

@@ -46,6 +46,7 @@ public final class AutoPilot implements ClientModInitializer {
     private net.minecraft.client.multiplayer.ServerData lastServer;
     private final Rejoin rejoin=new Rejoin();
     private final Meal meal=new Meal(x->log(x,"info"));
+    private final Routes routes=new Routes();
     private int retry,loading;
     private boolean transitioning(){return active!=null && active.inPortal() || loading>0;}
     private boolean blocked(Minecraft c) {
@@ -94,7 +95,7 @@ public final class AutoPilot implements ClientModInitializer {
             });
         });
         ClientLifecycleEvents.CLIENT_STARTED.register(c -> {
-            flight=new Flight(c,atlas);
+            flight=new Flight(c,atlas);flight.routes(routes);
             if(FabricLoader.getInstance().isModLoaded("baritone-meteor")) {
                 try { walker=new BaritoneWalker(); walker.busy(); }
                 catch(LinkageError|RuntimeException e) { walker=null; LOG.warn("Baritone niet beschikbaar",e); }
@@ -197,7 +198,7 @@ public final class AutoPilot implements ClientModInitializer {
         if(preserve){note=rejoin.message();return;}
         if(!same && !returning){
             rejoin.reset();
-            profile=Profile.file(c);stations=Profile.read(profile);lastMine=null;completed=0;lines.clear();
+            profile=Profile.file(c);stations=Profile.read(profile);routes.open(profile);lastMine=null;completed=0;lines.clear();
         }
         if(arrival)loading=40;
         note=!online?"Geen wereld geopend.":arrival?"Dimensie geladen.":"Klaar voor opdrachten.";
@@ -253,6 +254,11 @@ public final class AutoPilot implements ClientModInitializer {
             measuredTicks=0;speedFrom=owner.position();
         }
         atlas.record(world,owner.blockPosition());
+        // Learn the routes the player flies or walks by hand.
+        if(!running && stations.learn && !owner.isPassenger() && !owner.isSpectator() && owner.isAlive()){
+            var f=Flight.feet(owner);routes.record(Stations.dim(c),f.getX(),f.getY(),f.getZ());
+        } else routes.pause();
+        if(tick%1200==0)routes.save();
         if(tick%20==0)checkStations(c);
         while(mark.consumeClick()) {
             BlockPos p=crosshair(c);
@@ -313,6 +319,8 @@ public final class AutoPilot implements ClientModInitializer {
             case "travelSettings" -> {
                 if(o.has("cruise"))stations.cruise=Job.number(o,"cruise",1,3);
                 if(o.has("reconnect"))stations.reconnect=o.get("reconnect").getAsBoolean();
+                if(o.has("learn"))stations.learn=o.get("learn").getAsBoolean();
+                if(o.has("forgetRoutes") && o.get("forgetRoutes").getAsBoolean()){routes.clear();log("Geleerde routes gewist.","info");}
                 Profile.save(profile,stations);
                 log("Reisinstellingen opgeslagen.","info");
             }
@@ -514,7 +522,7 @@ public final class AutoPilot implements ClientModInitializer {
         s.put("returning",rejoin.pending());s.put("attempts",rejoin.attempts());s.put("loading",loading>0);
         s.put("persistent",profile!=null);s.put("session",session); s.put("online",online); s.put("running",running);
         s.put("chunks",atlas.visible());s.put("cached",atlas.remembered());
-        s.put("stations",stations); s.put("terrain",Job.TERRAIN); s.put("baritone",walker!=null); s.put("note",note); s.put("queue",queue);
+        s.put("stations",stations);s.put("routePoints",routes.points()); s.put("terrain",Job.TERRAIN); s.put("baritone",walker!=null); s.put("note",note); s.put("queue",queue);
         s.put("log",lines); s.put("completed",completed); s.put("materials",Job.MATERIALS); s.put("blocks",blocks()); s.put("proofBlocks",Proof.blocks()); s.put("spheres",spheres); s.put("sphereId",sphereId);
         s.put("locations", locations); s.put("markId",markId);s.put("a",a);s.put("b",b);
         if(survey!=null) s.put("survey",survey);

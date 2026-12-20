@@ -4,6 +4,16 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-20 • 0.7.4 • Routes leren, slagplek exact opslaan
+
+- Status: KLAAR, nog niet in-game getest.
+- Bug: "Slagplek opslaan" eiste dat de speler steunde, waardoor timon zweefde en steeds "Ga op de slagplek staan" kreeg. Nu bewaart `Stations.Farm` ook de exacte x/y/z. `Supplies.repair()` schuift eerst tot op 4 cm naar die plek, met de opgeslagen yaw en pitch.
+- Nieuw: `Routes` (een graaf per dimensie, met punten om de 4 blokken die binnen 3 blokken samensmelten). Hij leert alleen als er geen taak loopt, en slaat op in `<profiel>-routes.json`, maximaal 150.000 punten per dimensie.
+- `Flight.plan()`: bij meer dan 48 blokken zoekt hij een bekende route (start binnen 24 blokken, einde binnen min(64, afstand/3) van het doel, en hooguit 3 keer de rechte afstand). Naar het eerste punt gaat hij met de gewone A*. Is de route geblokkeerd, dan valt hij voor dit doel terug op de gewone zoektocht.
+- Dashboard: schakelaar Routes leren en de knop Wis routes onder Locaties. Opgeslagen als `learn` in het profiel.
+- Test: `java Build.java`, 183 controles geslaagd. De JS-syntaxis is gecontroleerd in headless Edge.
+
+
 ## 2026-12-20 • 0.7.3 • Om forten, bastions en spawners heen reizen
 
 - Status: KLAAR, nog niet in-game getest.

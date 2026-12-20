@@ -49,7 +49,7 @@ final class Flight implements Walker {
     public boolean busy(){return target!=null;}
     public boolean running(){return target!=null;}
     public void begin(List<BlockPos> goals){
-        target=goals.getFirst();blocked=stuck=0;path.clear();velocity=Vec3.ZERO;previous=null;
+        target=goals.getFirst();blocked=stuck=0;path.clear();velocity=Vec3.ZERO;previous=null;noRoute=false;following=false;
         control();
     }
     /** The cell the body stands in. On soul sand, mud, slabs or a path the
@@ -188,7 +188,36 @@ final class Flight implements Walker {
      *  treated as air. If the target is not reachable through known space,
      *  fly to the known cell closest to it and plan again from there. */
     static final int BUDGET=60000;
-    private void plan(BlockPos start) {
+    private Routes routes;
+    private boolean noRoute,following;
+    void routes(Routes r){routes=r;}
+    private void plan(BlockPos start){
+        following=false;
+        if(routes!=null && !noRoute && dist(start)>48){
+            var known=routes.find(Stations.dim(mc),new int[]{start.getX(),start.getY(),start.getZ()},
+                new int[]{target.getX(),target.getY(),target.getZ()});
+            if(known!=null){
+                // Reach the first point of a route the player flew before
+                // with the normal search, then follow that route.
+                BlockPos entry=new BlockPos(known.getFirst()[0],known.getFirst()[1],known.getFirst()[2]);
+                BlockPos real=target;
+                try{
+                    target=entry;
+                    if(start.distManhattan(entry)>2)search(start);else path.clear();
+                    var end=path.isEmpty()?start:path.peekLast();
+                    if(end.distManhattan(entry)<=2){
+                        for(var q:known)path.addLast(new BlockPos(q[0],q[1],q[2]));
+                        following=true;
+                        return;
+                    }
+                }catch(IllegalStateException ignored){
+                }finally{target=real;}
+                noRoute=true;
+            }
+        }
+        search(start);
+    }
+    private void search(BlockPos start) {
         path.clear();
         var open=new PriorityQueue<Node>(Comparator.<Node>comparingInt(n->n.cost+n.h*3/2).thenComparingInt(Node::h));
         var seen=new HashSet<BlockPos>();
@@ -379,6 +408,8 @@ final class Flight implements Walker {
             return Vec3.atBottomCenterOf(best);
         }
         // A door or lid may be moving, or the previous target was at an edge.
+        // A remembered route that is blocked now: search normally instead.
+        if(following){noRoute=true;following=false;}
         path.clear();
         Vec3 center=Vec3.atBottomCenterOf(feet(mc.player));
         if(here.distanceToSqr(center)>.001 && clear(here,center))return center;
