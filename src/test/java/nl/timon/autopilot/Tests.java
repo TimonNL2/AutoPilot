@@ -129,8 +129,22 @@ public class Tests {
         reject(o);o.addProperty("confirm","true");reject(o);
         o.addProperty("confirm",true);ok(Job.parse(o,-64,319).a().x()==12);
         o.addProperty("block","chest");reject(o);o.addProperty("block","minecraft:air");reject(o);
-        o.addProperty("block","gravel");o.addProperty("y2",-9);reject(o);
-        o.addProperty("y2",-8);o.addProperty("type","BUILD");reject(o);
+        // Large areas are split into pieces instead of refused.
+        o.addProperty("block","gravel");o.addProperty("y2",-9);
+        var big=Job.parse(o,-64,319);
+        ok(big.pieces().size()==2 && big.pieces().get(0).a().y()==23 && big.pieces().get(1).b().y()==-9);
+        o.addProperty("x2",12+299);o.addProperty("z2",-45-199);o.addProperty("y2",-40);
+        var huge=Job.parse(o,-64,319).pieces();
+        long cells=0;boolean fits=true;int lastTop=Integer.MAX_VALUE;boolean down=true;
+        for(var p:huge){
+            int w=1+Math.abs(p.a().x()-p.b().x()),h=1+Math.abs(p.a().y()-p.b().y()),d=1+Math.abs(p.a().z()-p.b().z());
+            cells+=(long)w*h*d;fits&=w<=64 && d<=64 && h<=64 && w*h*d<=32768;
+            down&=p.a().y()<=lastTop;lastTop=p.a().y();
+        }
+        ok(fits && down && cells==300L*200*64 && huge.size()<=Job.MAX_PIECES);
+        ok(huge.stream().filter(p->p.depot()>0).count()==0);
+        o.addProperty("x2",12+5000);reject(o);
+        o.addProperty("x2",-19);o.addProperty("z2",-76);o.addProperty("y2",-8);o.addProperty("type","BUILD");reject(o);
         o.addProperty("type","WALK");o.addProperty("x","");reject(o);
         o.addProperty("x",25);o.addProperty("y",320);reject(o);
         o.addProperty("y",319);ok(Job.parse(o,-64,319).type()==Job.Kind.WALK);

@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 14:35:00 UTC · BEZIG · Laag voor laag graven
+
+- **Door** Claude op `laag-voor-laag`
+- **Doel en stand** Testversie 0.4.2. Timon wil een graafgebied van elke grootte kunnen opgeven. `Job.pieces` splitst een groot MINE-gebied bij het inplannen in delen van maximaal 64 × 64 blokken en 32.768 plekken: plakken van boven naar beneden, binnen een plak in slangvolgorde. Maximaal 256 delen; de wachtrij mag daarom 288 items bevatten. Alleen het eerste deel bouwt opslag.
+- **Bestanden** `Job.java`, `AutoPilot.java`, `Tests.java`, `LEESMIJ.md`, `docs/ARCHITECTUUR.md`, `downloads/0.4.2/`
+- **Controle** `java Build.java` met JDK 25.0.5: 169 controles geslaagd. Nog niet in het spel gezien.
+- **Volgende stap** Timon test 0.4.2 met het gebied van 54 × 18 × 36 en controleert volgorde, beweging en de delen in de wachtrij.
+
 ## 2026-12-20 14:20:00 UTC · BEZIG · Laag voor laag graven
 
 - **Door** Claude op `laag-voor-laag`

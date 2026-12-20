@@ -50,8 +50,10 @@ record Job(Kind type, Pos a, Pos b, int seconds, String block, int depot, boolea
         String material = k==Kind.DEPOT?"terrain":text(o, "block");
         if (!MATERIALS.contains(material) && !((k==Kind.MINE || k==Kind.DEPOT) && (material.equals("terrain") || TERRAIN.contains(material)))) throw new IllegalArgumentException("Kies een ondersteund blok.");
         long w = 1L + Math.abs(a.x-b.x), h = 1L + Math.abs(a.y-b.y), d = 1L + Math.abs(a.z-b.z);
-        if ((k==Kind.MINE || k==Kind.DEPOT) && (Math.max(w,Math.max(h,d))>64 || w*h*d>32768))
+        if (k==Kind.DEPOT && (Math.max(w,Math.max(h,d))>64 || w*h*d>32768))
             throw new IllegalArgumentException("Maximaal 32.768 plekken en 64 blokken per as.");
+        if (k==Kind.MINE && count((int)w,(int)h,(int)d)>MAX_PIECES)
+            throw new IllegalArgumentException("Gebied te groot: maximaal "+MAX_PIECES+" delen van 64 × 64 blokken.");
         if (k==Kind.BUILD && (Math.max(w,Math.max(h,d)) > 32 || w*h*d > 512))
             throw new IllegalArgumentException("Maximaal 512 plekken en 32 blokken per as.");
         if (!o.has("confirm") || !o.get("confirm").isJsonPrimitive()
@@ -64,6 +66,44 @@ record Job(Kind type, Pos a, Pos b, int seconds, String block, int depot, boolea
         boolean auto=k==Kind.MINE && boxes>0 && o.has("autoSize") && o.get("autoSize").isJsonPrimitive()
             && o.getAsJsonPrimitive("autoSize").isBoolean() && o.get("autoSize").getAsBoolean();
         return new Job(k, a, b, 0, material,boxes,unload,auto);
+    }
+    /** One mining piece: at most 64 blocks wide and deep and 32.768 cells. */
+    static final int SIDE=64, VOLUME=32768, MAX_PIECES=256;
+    private static int parts(int n){return (n+SIDE-1)/SIDE;}
+    private static int slab(int w,int d){
+        int tw=(w+parts(w)-1)/parts(w), td=(d+parts(d)-1)/parts(d);
+        return Math.max(1,Math.min(SIDE,VOLUME/(tw*td)));
+    }
+    static long count(int w,int h,int d){
+        return (long)parts(w)*parts(d)*((h+slab(w,d)-1)/slab(w,d));
+    }
+    /** Split a mining area of any size into pieces. Slabs run from the top
+     *  down; within a slab the tiles follow a serpentine from corner a. So
+     *  the whole area is still cleared layer by layer, slab by slab. Only the
+     *  first piece builds storage. */
+    List<Job> pieces(){
+        if(type!=Kind.MINE)return List.of(this);
+        int x0=Math.min(a.x,b.x),x1=Math.max(a.x,b.x),y0=Math.min(a.y,b.y),y1=Math.max(a.y,b.y),z0=Math.min(a.z,b.z),z1=Math.max(a.z,b.z);
+        int w=x1-x0+1,h=y1-y0+1,d=z1-z0+1;
+        if(w<=SIDE && d<=SIDE && h<=SIDE && (long)w*h*d<=VOLUME)return List.of(this);
+        int px=parts(w),pz=parts(d),sh=slab(w,d);
+        boolean east=a.x>b.x, south=a.z>b.z;
+        var out=new ArrayList<Job>();
+        for(int top=y1;top>=y0;top-=sh){
+            int bottom=Math.max(y0,top-sh+1);
+            for(int r=0;r<pz;r++){
+                int zi=south?pz-1-r:r;
+                int za=z0+(int)((long)zi*d/pz), zb=z0+(int)((long)(zi+1)*d/pz)-1;
+                for(int c=0;c<px;c++){
+                    int col=(r&1)==0?c:px-1-c;
+                    int xi=east?px-1-col:col;
+                    int xa=x0+(int)((long)xi*w/px), xb=x0+(int)((long)(xi+1)*w/px)-1;
+                    boolean first=out.isEmpty();
+                    out.add(new Job(type,new Pos(xa,top,za),new Pos(xb,bottom,zb),0,block,first?depot:0,false,first && autoSize));
+                }
+            }
+        }
+        return out;
     }
     String title() {
         return switch(type) {

@@ -70,6 +70,7 @@ public final class AutoPilot implements ClientModInitializer {
     }
     private int markId;
     private final Map<String,Job.Pos> locations=new LinkedHashMap<>();
+    private static final int QUEUE=Job.MAX_PIECES+32;
     private record Entry(int id,String title,Job job,String dim) {}
     private record Line(String time,String text,String kind) {}
     private static final DateTimeFormatter CLOCK=DateTimeFormatter.ofPattern("HH:mm:ss");
@@ -299,15 +300,20 @@ public final class AutoPilot implements ClientModInitializer {
                 log("Terrein gescand • Y "+survey.top+" tot "+survey.bottom,"info");
             }
             case "add" -> {
-                if(queue.size()>=32) throw new IllegalArgumentException("De wachtrij is vol.");
+                if(queue.size()>=QUEUE) throw new IllegalArgumentException("De wachtrij is vol.");
                 String here=Stations.dim(c);
                 String dim=o.has("dim")?o.get("dim").getAsString():here;
                 if(!dim.equals(here) && (!stations.fly || !stations.portals.containsKey(here) || !stations.portals.containsKey(dim)))
                     throw new IllegalArgumentException("Schakel vliegen in en registreer beide portaalzijden.");
                 Job j=Job.parse(o,dim.equals(here)?world.getMinY():dim.endsWith("the_nether")?0:-64,dim.equals(here)?world.getMaxY():dim.endsWith("the_nether")?255:319);
                 if(j.type()==Job.Kind.WALK && walker==null && !stations.fly) throw new IllegalArgumentException("Zet vliegen aan bij Locaties of installeer Baritone voor lopen.");
-                queue.addLast(new Entry(++nextId,j.title(),j,dim));
-                log("Ingepland • "+j.title(),"info");
+                var parts=j.pieces();
+                if(queue.size()+parts.size()>QUEUE) throw new IllegalArgumentException("De wachtrij is vol.");
+                for(int i=0;i<parts.size();i++){
+                    var part=parts.get(i);
+                    queue.addLast(new Entry(++nextId,part.title()+(parts.size()>1?" • deel "+(i+1)+"/"+parts.size():""),part,dim));
+                }
+                log("Ingepland • "+j.title()+(parts.size()>1?" in "+parts.size()+" delen":""),"info");
                 if(!running && active==null) note="Klaar om te starten.";
             }
             case "chest", "access", "xp", "portal", "fly", "clearBoxes", "clearXp", "clearPortals" -> {

@@ -26,7 +26,7 @@ De Java-klassen staan in [src/main/java/nl/timon/autopilot](../src/main/java/nl/
 
 ## Graven en bewegen
 
-- `Work.scan` telt echte doelen in de geladen selectie. `loadLayer` werkt van boven naar beneden. `nextLayer` controleert opnieuw, onder meer bij vallende blokken. Maximaal 32.768 posities en 64 per as voor graven. Voor bouwen geldt maximaal 512 en 32 per as.
+- `Work.scan` telt echte doelen in de geladen selectie. `loadLayer` werkt van boven naar beneden. `nextLayer` controleert opnieuw, onder meer bij vallende blokken. Een groter graafgebied splitst `Job.pieces` bij het inplannen in delen van maximaal 64 × 64 blokken en 32.768 posities, van boven naar beneden per plak en binnen een plak in slangvolgorde. Maximaal 256 delen. Voor bouwen geldt maximaal 512 en 32 per as.
 - `Strip` berekent de volgorde over opeenvolgende rijen vanaf de dichtstbijzijnde hoek. Op een voldoende dicht vlak met de vliegbesturing aan krijgen opeenvolgende doelen voorrang. Op een onregelmatig vlak spelen afstand, draaihoek en zicht mee. De bot zet zijn voeten op vrijgemaakte tegels met steun en hakt tegelijk het volgende doel.
 - Voor vluchten controleert `Flight.clear` de ruimte voor de speler langs de hele stap. Als de rechte lijn niet vrij is zoekt de bot lokaal een omweg. Bij de landing zorgt normale botsing met de vloer voor contact. Zelfs een kleine zweefhoogte vertraagt het graven. Behoud deze controle bij snelheidswijzigingen.
 - `Work.use` gebruikt de gewone interactie van de client. Een lokale voorspelling is voorlopig. `PredictionMixin` en `AckMixin` volgen de bevestiging. Controleer daarna de actuele blokstatus voordat je telt. `MiningMixin` voorkomt dat de client een lopende hakactie van de bot afbreekt.
