@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 13:55:29 UTC · BEZIG · Laag voor laag graven
+
+- **Door** Claude op `laag-voor-laag`
+- **Doel en stand** Work.choose volgt nu strikt de slangvolgorde van Strip binnen de laag: alleen de eerste 3 open cellen mogen, anders loopt de bot naar de voorkant van de strip. Onveilige of veranderde cellen aan de voorkant worden overgeslagen. Zo sloopt hij rij voor rij en pas daarna de volgende laag.
+- **Bestanden** Alleen deze voortgangsnotitie
+- **Controle** Strip.front los getest. Volledige build nog niet gedraaid: deze sessie kan de Minecraft- en Fabric-downloads niet bereiken.
+- **Volgende stap** Op branch laag-voor-laag java Build.java draaien met JDK 25, daarna in een testwereld een 6x5x3-gebied laten graven en de volgorde controleren.
+
 ## 2026-12-20 13:54:33 UTC · START · Laag voor laag graven
 
 - **Door** Claude op `main`
