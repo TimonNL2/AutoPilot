@@ -109,6 +109,6 @@ final class Stations {
     }
     void setFarm(Minecraft c) {
         if(!Flight.supported(c)) throw new IllegalArgumentException("Ga op de slagplek staan.");
-        farm=new Farm(dim(c),point(c.player.blockPosition()),c.player.getYRot(),c.player.getXRot());
+        farm=new Farm(dim(c),point(Flight.feet(c.player)),c.player.getYRot(),c.player.getXRot());
     }
 }

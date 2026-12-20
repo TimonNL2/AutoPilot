@@ -308,14 +308,28 @@ final class Supplies {
         require(!swapped || (main.getItem().builtInRegistryHolder().is(ItemTags.SWORDS) && !low(main)),
             "Controleer je zwaard.");
         require(main.getMaxDamage()-main.getDamageValue()>5,"Te weinig duurzaamheid om veilig te slaan. Zet een zwaard in de hotbar en maak de tweede hand vrij.");
-        if(mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof Mob mob
-                && mob.getType().getCategory()==MobCategory.MONSTER && mob.isAlive() && !mob.hasCustomName()
-                && player.hasLineOfSight(mob) && player.distanceToSqr(hit.getLocation())<=9
-                && player.isWithinAttackRange(main,mob.getBoundingBox(),0)) {
+        Mob mob=null;
+        if(mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof Mob m && farmTarget(m,main))mob=m;
+        if(mob==null){
+            // A crowd in a guardian or mob farm: take the monster closest to
+            // the saved view direction that is within reach.
+            var eye=player.getEyePosition();var look=player.getViewVector(1);double best=.9;
+            for(var e:mc.level.getEntitiesOfClass(Mob.class,player.getBoundingBox().inflate(4.5))){
+                if(!farmTarget(e,main))continue;
+                double dot=e.getBoundingBox().getCenter().subtract(eye).normalize().dot(look);
+                if(dot>best){best=dot;mob=e;}
+            }
+        }
+        if(mob!=null){
             mc.gameMode.attack(player,mob);
             player.swing(InteractionHand.MAIN_HAND,main.getAttackAnimation(),false);
             hitDelay=10;
         }
+    }
+    private boolean farmTarget(Mob mob,ItemStack main){
+        var player=mc.player;
+        return mob.getType().getCategory()==MobCategory.MONSTER && mob.isAlive() && !mob.hasCustomName()
+            && player.hasLineOfSight(mob) && player.isWithinAttackRange(main,mob.getBoundingBox(),0);
     }
     void atStation(){
         switch(phase) {

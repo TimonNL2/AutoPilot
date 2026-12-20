@@ -120,6 +120,7 @@ De bot kijkt bij het openen in elke toegestane shulker. In een lege box begint h
 - De bot zoekt in de 36 gewone inventarisslots naar geschikt gereedschap. Hij kan een reservetool naar je hotbar verplaatsen. De volgorde van je inventory kan veranderen.
 - Bij circa 15% duurzaamheid gebruikt hij een betere reservetool of probeert hij een Mending-tool te repareren.
 - Staat de XP-farm in een andere dimensie, dan reist hij via je geregistreerde portaal (beide kanten registreren, vliegen aan) heen en terug. Bij de farm repareert hij ook je andere versleten Mending-spullen voordat hij teruggaat.
+- Ook een guardian-farm werkt: staat er geen mob precies onder je kruis, dan slaat hij de monster binnen bereik die het dichtst bij je opgeslagen kijkrichting zit.
 - Eten gaat vanzelf: bij honger (14 of lager) of lage gezondheid eet hij veilig eten uit je inventory. Rotten flesh, spider eye, rauwe kip, chorus fruit, pufferfish en gouden appels laat hij liggen.
 - Sta op de exacte slagplek bij je XP-farm, kijk naar het punt waar de mobs voor je kruis komen en klik **Slagplek opslaan**. Gebruik een afgesloten killing chamber. Houd een bruikbaar zwaard in de hotbar en je tweede hand leeg.
 - De bot kan de beschadigde tool tijdelijk in de tweede hand nemen en met het zwaard slaan. Zonder vrij tweedehandslot of zwaard probeert hij met de tool zelf te slaan zolang deze genoeg duurzaamheid heeft.

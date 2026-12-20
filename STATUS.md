@@ -4,6 +4,15 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-20 • 0.7.2 • Repareren bij een guardian-farm
+
+- Status: KLAAR, nog niet in-game getest.
+- timon gebruikt een guardian-farm met een vaste staplek en kijkrichting. De bestaande reparatiefase (slagplek, yaw en pitch) dekt dat al.
+- Nieuw: staat er geen monster precies onder het kruis, dan kiest `Supplies.repair()` het monster binnen slagbereik dat het dichtst bij de opgeslagen kijkrichting zit (cosinus > 0,9).
+- De slagplek wordt nu bewaard met `Flight.feet()`, net als de aankomstcontrole.
+- Test: `java Build.java`, 179 controles geslaagd.
+
+
 ## 2026-12-20 • 0.7.1 • Nether-vlieghoogte tussen y 65 en 90
 
 - Status: KLAAR, nog niet in-game getest.
