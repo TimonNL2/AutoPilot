@@ -1,0 +1,704 @@
+package nl.timon.autopilot;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.core.*;
+import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.world.InteractionHand;
+import net.minecraft.world.item.*;
+import net.minecraft.world.item.context.BlockPlaceContext;
+import net.minecraft.world.level.ClipContext;
+import net.minecraft.world.level.block.*;
+import net.minecraft.world.level.block.state.BlockState;
+import net.minecraft.world.phys.*;
+import nl.timon.autopilot.mixin.PredictionMixin;
+import java.util.*;
+import net.minecraft.world.entity.item.ItemEntity;
+import java.util.function.Consumer;
+
+/** One bounded task. All calls, including the prediction hooks, run on the game thread. */
+final class Work {
+    private final Minecraft mc;
+    private final Walker ground;
+    private Walker walker;
+    private final Flight flight;
+    private final Stations stations;
+    private final Consumer<String> log;
+    private final Supplies supplies;
+    private final Depot depot;
+    private final boolean storage;
+    final String dimension;
+    private final Set<BlockPos> skipped=new HashSet<>();
+    private final Set<Integer> lost=new HashSet<>();
+    private final Map<BlockPos,Integer> tries=new HashMap<>();
+    private String crossing;
+    private BlockPos exit;
+    private boolean waitingGate, collecting, finalDump;
+    Survey survey;
+    int layer;
+    private int layerWait,passes,scannedTotal;
+    
+    private int portalTicks, portalCooldown, dropId, pickupWait, pickups, lostDrops;
+    private BlockPos workStart, pickupPos;
+    private Strip strip;
+    private final Deque<BlockPos> steps=new ArrayDeque<>();
+    private boolean sweeping;
+    private int sinceBreak;
+    String depotReport(){return depot==null?"":depot.result();}
+    boolean partial(){return depot!=null && depot.partial();}
+    int skipped(){return skipped.size();}
+    int ignored(){return lostDrops;}
+    boolean inPortal(){return crossing!=null;}
+    boolean ownsScreen(){return supplies!=null && supplies.ownsScreen() || depot!=null && depot.ownsScreen();}
+    boolean arrival(String dim){
+        if(!dim.equals(crossing) || !waitingGate || !stations.portals.containsKey(dim))return false;
+        crossing=null; waitingGate=false; goals=null; flight.stop();
+        exit=pos(stations.portals.get(dim).exit()); portalTicks=0; portalCooldown=350;
+        clearRoute(); cooldown=15; log.accept("Aangekomen • "+dim);return true;
+    }
+    final Job job;
+    private final boolean mining, building;
+    private final Set<BlockPos> targets = new LinkedHashSet<>();
+    private final Set<BlockPos> visited = new HashSet<>();
+    private List<BlockPos> goals;
+    private BlockPos lastFeet;
+    private int stationary, travelTicks, hold, ackTicks, cooldown, sequence=-1, settle, initialSlot;
+    private boolean scanned, digging, acknowledged,verifyLayer;
+    private BlockPos current,unconfirmed,returnPoint,previousBlock;
+    int total, done, itemsPicked;
+    private long activeNanos,clock;
+    double rate(){return activeNanos<=0 ? 0 : done*1_000_000_000d/activeNanos;}
+    // Count actual server pickup events in the selection, including merged
+    // item stacks, independently of storage and inventory exchanges.
+    void recordPickup(int player,int item,int count){
+        if(!mining || !scanned || clock==0 || count<=0 || mc.player==null || player!=mc.player.getId()
+                || !dimension.equals(Stations.dim(mc)))return;
+        if(mc.level.getEntity(item) instanceof ItemEntity e && supplies.isDrop(e.getItem())
+                && new AABB(pos(job.a())).minmax(new AABB(pos(job.b()))).inflate(1.6).contains(e.position()))
+            itemsPicked+=count;
+    }
+    String info = "Voorbereiden";
+
+    Work(Minecraft mc, Walker ground, Flight flight, Stations stations, Job job, String dimension, Consumer<String> log, Atlas atlas,Runnable save) {
+        this.stations=stations;this.flight=flight;this.ground=ground;this.log=log;this.dimension=dimension;
+        storage=job.type()==Job.Kind.DEPOT;
+        this.supplies=job.type()==Job.Kind.MINE || storage?new Supplies(mc,stations,log,job):null;
+        depot=job.depot()>0?new Depot(mc,stations,supplies,job,dimension,atlas,save,log):null;
+        if(storage)total=job.depot()+1;
+        this.walker=stations.fly?flight:ground;
+        this.mc=mc; this.job=job;
+        mining=job.type()==Job.Kind.MINE;
+        building=job.type()==Job.Kind.BUILD;
+        initialSlot=mc.player.getInventory().getSelectedSlot();
+        if(job.type()==Job.Kind.WAIT) total=job.seconds()*20;
+    }
+    static BlockPos pos(Job.Pos p) { return new BlockPos(p.x(),p.y(),p.z()); }
+    static String id(BlockState s) { return BuiltInRegistries.BLOCK.getKey(s.getBlock()).toString(); }
+    private BlockState state(BlockPos p) { return mc.level.getBlockState(p); }
+    private boolean matches(BlockPos p) {
+        String kind=id(state(p));
+        return job.block().equals("terrain") ? kind.startsWith("minecraft:") && Job.TERRAIN.contains(kind.substring(10))
+            : kind.equals("minecraft:"+job.block());
+    }
+    private static void check(boolean ok, String error) {
+        if(!ok) throw new IllegalStateException(error);
+    }
+    boolean ownsBreak() { return digging; }
+    void ack(int seq) { if(depot!=null)depot.ack(seq);if (sequence>=0 && seq>=sequence) acknowledged=true; }
+    private int counter() {
+        return ((PredictionMixin)mc.level).autopilot$predictions().currentSequence();
+    }
+    private void stopDigging() {
+        if (digging && mc.gameMode!=null && mc.player!=null && mc.level!=null) mc.gameMode.stopDestroyBlock();
+        digging=false;
+    }
+    private void clearRoute(){
+        if(goals!=null && walker!=null) walker.stop();
+        goals=null; stationary=travelTicks=0;steps.clear();
+    }
+    void suspend() {
+        clock=0;
+        try {
+            clearRoute();
+            if(depot!=null)depot.suspend();
+            if(supplies!=null) supplies.suspend();
+            flight.release();
+            crossing=null;waitingGate=false;
+        } finally {
+            goals=null; stationary=travelTicks=hold=ackTicks=settle=0; lastFeet=null;
+            stopDigging();
+            if((building || mining || storage) && mc.player!=null) mc.player.getInventory().setSelectedSlot(initialSlot);
+            if(sequence<0) current=null;
+            cooldown=0; visited.clear();
+        }
+    }
+    // Only logical task state survives a broken connection. Drop packet
+    // numbers, screen references, entity IDs and all movement commands.
+    void disconnected(BlockPos feet) {
+        clock=0;
+        try{clearRoute();}catch(RuntimeException|LinkageError ex){goals=null;}
+        flight.release();
+        if(supplies!=null)supplies.disconnected();
+        if(depot!=null)depot.disconnected();
+        if(current!=null && (sequence>=0 || digging))unconfirmed=current;
+        sequence=-1;acknowledged=digging=collecting=false;
+        current=workStart=lastFeet=pickupPos=null;
+        ackTicks=hold=cooldown=settle=pickupWait=layerWait=0;
+        lost.clear();visited.clear();
+        verifyLayer=scanned;
+        if(!inPortal() && exit==null && job.type()!=Job.Kind.WALK && job.type()!=Job.Kind.WAIT)
+            returnPoint=feet.immutable();
+        info="Verbinding verbroken. Voortgang bewaard.";
+    }
+    void connected(boolean arrivedThroughGate) {
+        if(!arrivedThroughGate){waitingGate=false;crossing=null;}
+        else returnPoint=null;
+        info="Wereld en voortgang controleren";
+    }
+    private void verifyProgress(){
+        if(!verifyLayer)return;
+        // An ack from the old connection is no longer meaningful. Check the
+        // live chunk before replaying or counting any unfinished interaction.
+        if(unconfirmed!=null && mc.level.hasChunkAt(unconfirmed)){
+            if(mining ? state(unconfirmed).isAir() : matches(unconfirmed)){
+                current=unconfirmed;completedBlock();
+            }
+            unconfirmed=null;
+        }
+        if(mining && layer>=survey.bottom){
+            survey.refresh(mc.level,layer,skipped);
+            targets.removeIf(q->mc.level.hasChunkAt(q) && !matches(q));
+            var first=new BlockPos(survey.x,layer,survey.z);
+            for(BlockPos b:BlockPos.betweenClosed(first,first.offset(survey.width-1,0,survey.depth-1)))
+                if(mc.level.hasChunkAt(b) && matches(b) && !skipped.contains(b))targets.add(b.immutable());
+        } else if(building) {
+            targets.removeIf(q->mc.level.hasChunkAt(q) && matches(q));
+        }
+        verifyLayer=false;
+        log.accept("Voortgang gecontroleerd • "+done+" van "+total);
+    }
+    private void beginWalk(List<BlockPos> candidates) {
+        walker=stations.fly?flight:ground;
+        check(walker!=null,"Buiten bereik. Loop dichterbij of installeer Baritone.");
+        check(!candidates.isEmpty(),"Geen veilige werkplek gevonden. Ga zelf dichterbij.");
+        goals=candidates;steps.clear();
+        travelTicks=stationary=0;
+        lastFeet=mc.player.blockPosition();
+        walker.begin(goals);
+        if(walker==flight)flight.drive();
+    }
+    private boolean arrived() {
+        BlockPos here=mc.player.blockPosition();
+        boolean reached=walker==flight ? flight.drive() : goals.contains(here) && mc.player.onGround();
+        if (reached) {
+            walker.stop(); goals=null;
+            cooldown=walker==flight?0:3;
+            return true;
+        }
+        check(++travelTicks < 20*900, "Reizen duurt langer dan 15 minuten.");
+        if (!here.equals(lastFeet)) { lastFeet=here; stationary=0; }
+        check(++stationary < 20*25, "Geen beweging gedurende 25 seconden.");
+        check(travelTicks<12 || walker.running(), "Baritone heeft geen begaanbare route gevonden.");
+        info="Onderweg naar "+goals.getFirst().toShortString();
+        return false;
+    }
+    private void scan() {
+        targets.clear();
+        if(mining){
+            survey=new Survey(job,mc.level);
+            layer=survey.top;
+        }
+        for(BlockPos tmp:BlockPos.betweenClosed(pos(job.a()),pos(job.b()))) {
+            BlockPos p=tmp.immutable();
+            check(mc.level.hasChunkAt(p),"Gebied is niet helemaal geladen. Ga dichterbij.");
+            check(mc.level.getWorldBorder().isWithinBounds(p),"Selectie buiten de wereldgrens.");
+            if(mining) {
+                if(matches(p)) scannedTotal++;
+            } else if(!matches(p)) {
+                check(state(p).isAir(),"Bouwplek bezet op "+p.toShortString()+". Er wordt niets overschreven.");
+                targets.add(p);
+            }
+        }
+        total=mining?scannedTotal:targets.size(); scanned=true;
+        if(mining) loadLayer();
+        log.accept("Selectie geladen • "+total+" doelblokken");
+    }
+
+    private void loadLayer(){
+        while(layer>=survey.bottom){
+            survey.refresh(mc.level,layer,skipped);
+            var first=new BlockPos(survey.x,layer,survey.z);
+            for(BlockPos tmp:BlockPos.betweenClosed(first,first.offset(survey.width-1,0,survey.depth-1))) {
+                if(mc.level.hasChunkAt(tmp) && matches(tmp) && !skipped.contains(tmp)) targets.add(tmp.immutable());
+            }
+            if(!targets.isEmpty()) {
+                strip=Strip.near(survey.x,survey.z,survey.width,survey.depth,mc.player.getBlockX(),mc.player.getBlockZ());
+                sweeping=stations.fly && targets.size()>=4 && targets.size()*3>=survey.width*survey.depth;
+                steps.clear();
+                log.accept("Laag "+layer+" • "+targets.size()+" blokken");return;}
+            layer--; passes=0;
+        }
+    }
+    private boolean nextLayer(){
+        if(layer<survey.bottom || !targets.isEmpty())return false;
+        info="Laag "+layer+" controleren";
+        if(++layerWait<4 || layerWait<60 && falling())return true;
+        layerWait=0;
+        survey.refresh(mc.level,layer,skipped);
+        if(++passes>2) {layer--;passes=0;}
+        loadLayer();
+        total=Math.max(total,done+targets.size());
+        return true;
+    }
+    private boolean falling(){
+        var zone=new AABB(pos(job.a())).minmax(new AABB(pos(job.b()))).inflate(1.0,4.0,1.0);
+        for(var e:mc.level.entitiesForRendering()) if(e instanceof net.minecraft.world.entity.item.FallingBlockEntity
+                && zone.contains(e.position()))return true;
+        return false;
+    }
+    /** Return the actual vanilla hit or null. No interaction through walls or liquids. */
+    private BlockHitResult line(Vec3 eye, Vec3 point, BlockPos expected, Direction face) {
+        if(eye.distanceTo(point)>mc.player.blockInteractionRange()-.06) return null;
+        var hit=mc.level.clip(new ClipContext(eye,point,ClipContext.Block.OUTLINE,
+                ClipContext.Fluid.ANY,mc.player));
+        return hit.getType()==HitResult.Type.BLOCK && hit.getBlockPos().equals(expected)
+            && (face==null || hit.getDirection()==face) ? hit : null;
+    }
+    private BlockHitResult findHit(Vec3 eye, BlockPos p) {
+        Vec3 center=Vec3.atCenterOf(p);
+        if(eye.distanceToSqr(center)>36) return null;
+        if(mining) {
+            BlockHitResult hit=line(eye,center,p,null);
+            if(hit!=null) return hit;
+            for(Direction d:Direction.values()) {
+                Vec3 end=center.add(d.getStepX()*.49,d.getStepY()*.49,d.getStepZ()*.49);
+                if((hit=line(eye,end,p,d))!=null) return hit;
+            }
+        } else {
+            for(Direction d:Direction.values()) {
+                BlockPos support=p.relative(d);
+                var s=state(support);
+                if(!Job.MATERIALS.contains(id(s).replace("minecraft:","")) || s.hasBlockEntity()
+                        || !s.isCollisionShapeFullBlock(mc.level,support) || !s.getFluidState().isEmpty()) continue;
+                Vec3 end=center.add(d.getStepX()*.51,d.getStepY()*.51,d.getStepZ()*.51);
+                var hit=line(eye,end,support,d.getOpposite());
+                if (hit!=null) return hit;
+            }
+        }
+        return null;
+    }
+    private boolean safeToRemove(BlockPos p) {
+        if(state(p).hasBlockEntity() || mc.player.getBoundingBox().move(0,-.1,0).intersects(new AABB(p))) return false;
+        return safeToRemoveExceptFeet(p);
+    }
+    private boolean available(BlockPos p) {
+        return mining ? safeToRemove(p) : !mc.player.getBoundingBox().intersects(new AABB(p));
+    }
+    private boolean canStand(BlockPos f) {
+        if (visited.contains(f) || !mc.level.hasChunkAt(f) || !mc.level.getWorldBorder().isWithinBounds(f)
+                || (!stations.fly && targets.contains(f.below())) || (building && (targets.contains(f)||targets.contains(f.above())))) return false;
+        if(stations.fly) return flight.safe(f);
+        return state(f).isAir() && state(f.above()).isAir()
+                && state(f.below()).isCollisionShapeFullBlock(mc.level,f.below())
+                && state(f.below()).getBlock()!=Blocks.MAGMA_BLOCK;
+    }
+    private void relocate(List<BlockPos> remaining) {
+        visited.add(mc.player.blockPosition());
+        if(mining && (visited.size()>4 || (!stations.fly && ground==null))) {skip(remaining.getFirst(),"buiten bereik");return;}
+        check(visited.size()<=5, "Geen bereikbare werkplek. Kies een andere positie.");
+        walker=stations.fly?flight:ground;
+        check(walker!=null,"Buiten bereik. Loop dichterbij of installeer Baritone.");
+        var candidates=new LinkedHashSet<BlockPos>();
+        for(BlockPos p:remaining.subList(0,Math.min(remaining.size(),8))) {
+            if(mining && !safeToRemoveExceptFeet(p))continue;
+            for (var tmp:BlockPos.betweenClosed(p.offset(-3,-2,-3),p.offset(3,1,3))) {
+                if(!canStand(tmp)) continue;
+                Vec3 eye=Vec3.atBottomCenterOf(tmp).add(0,1.62,0);
+                if(findHit(eye,p)!=null) candidates.add(tmp.immutable());
+            }
+            if(!candidates.isEmpty()) break;
+        }
+        if(mining && candidates.isEmpty()) {skip(remaining.getFirst(),"geen veilige positie"); return;}
+        check(!candidates.isEmpty(),"Onbereikbaar of onveilig. Controleer steunblokken, water, lava en kisten.");
+        // Score positions once. Avoid a one-block move for every column:
+        // prefer spots with multiple visible neighbours within tool reach.
+        if(mining && stations.fly){
+            BlockPos start=mc.player.blockPosition();
+            var cells=new ArrayList<>(candidates);
+            cells.sort(Comparator.comparingDouble(t->t.distSqr(start)));
+            BlockPos best=cells.getFirst();
+            var cluster=new ArrayList<BlockPos>();
+            var anchor=remaining.getFirst();
+            for(var b:BlockPos.betweenClosed(anchor.offset(-3,0,-3),anchor.offset(3,0,3)))
+                if(targets.contains(b))cluster.add(b.immutable());
+            double min=Double.MAX_VALUE;
+            for(var cell:cells.subList(0,Math.min(56,cells.size()))){
+                Vec3 eye=Vec3.atBottomCenterOf(cell).add(0,1.62,0);
+                int reach=0;
+                for(var q:cluster){
+                    if(!cell.below().equals(q) && line(eye,Vec3.atCenterOf(q),q,null)!=null)reach++;
+                }
+                double score=Math.sqrt(cell.distSqr(start))-.38*reach
+                    -(state(cell.below()).isCollisionShapeFullBlock(mc.level,cell.below())?1.35:0);
+                if(score<min){min=score;best=cell;}
+            }
+            beginWalk(List.of(best));
+        }else beginWalk(candidates.stream().sorted(Comparator.comparingDouble(t->t.distSqr(mc.player.blockPosition()))).limit(10).toList());
+    }
+    private boolean safeToRemoveExceptFeet(BlockPos p) {
+        for(Direction d:Direction.values()) {
+            var n=p.relative(d);
+            if(!mc.level.hasChunkAt(n) || !state(n).getFluidState().isEmpty() || (d==Direction.UP && state(n).hasBlockEntity())) return false;
+        }
+        return !(state(p.above()).getBlock() instanceof FallingBlock);
+    }
+    private void choose() {
+        Vec3 eye=mc.player.getEyePosition();
+        var remaining=new ArrayList<BlockPos>();
+        BlockPos closest=null;double near=Double.MAX_VALUE;
+        for(var p:targets) {
+            double d=eye.distanceToSqr(p.getX()+.5,p.getY()+.5,p.getZ()+.5);
+            if(d<near) {closest=p;near=d;}
+            if(d<=36) remaining.add(p);
+        }
+        if(remaining.isEmpty()) remaining.add(closest);
+        // Prefer a sweep across adjacent blocks over repeatedly turning around.
+        // Precompute costs for the small set close to the camera.
+        var costs=new HashMap<BlockPos,Double>();
+        for(var p:remaining){
+            var v=Vec3.atCenterOf(p).subtract(eye);
+            double cost=v.lengthSqr();
+            if(mining){
+                float yaw=(float)Math.toDegrees(Math.atan2(-v.x,v.z));
+                float a=mc.player.getYRot();
+                double turn=Math.abs(Steering.turn(a,yaw,180)-a);
+                cost=.28*cost+.125*turn;
+                if(previousBlock!=null)cost+=.48*Math.min(20,previousBlock.distSqr(p));
+                if(sweeping && stations.fly){
+                    // Continue the strip, then turn once at its end. Prefer
+                    // a close target when joining part-way through a layer.
+                    int idx=strip.index(p.getX(),p.getZ());
+                    if(previousBlock!=null && previousBlock.getY()==layer) {
+                        if(idx==strip.index(previousBlock.getX(),previousBlock.getZ())+1 && p.distSqr(previousBlock)==1)cost-=60;
+                        else if(p.distSqr(previousBlock)==1)cost-=9;
+                    }else cost=1.5*v.lengthSqr()+.8*idx+.012*turn;
+                }
+            }
+            costs.put(p,cost);
+        }
+        remaining.sort(Comparator.comparingDouble(costs::get));
+        for(var p:remaining) {
+            if(!mc.level.hasChunkAt(p)) continue;
+            if(mining && !matches(p)){skip(p,"al veranderd");return;}
+            if(available(p) && findHit(eye,p)!=null) {
+                current=p; hold=0; return;
+            }
+        }
+        workStart=remaining.getFirst();
+        relocate(remaining);
+    }
+    private void completedBlock(){
+        if(targets.remove(current))done++;
+        previousBlock=current;
+        if(mining && stations.fly && current.getY()==layer){
+            sinceBreak=0;
+            if(steps.size()>=4)steps.removeFirst();
+            steps.addLast(current);
+        }
+        if(mining && done%8==0)survey.refresh(mc.level,layer,skipped);
+        current=null;visited.clear();digging=false;hold=0;
+    }
+    private void skip(BlockPos p,String reason){
+        stopDigging(); targets.remove(p);skipped.add(p);visited.clear();current=null;workStart=null;
+        if(skipped.size()<=6 || skipped.size()%100==0) log.accept("Overgeslagen • "+p.toShortString()+" • "+reason);
+    }
+    private boolean relocateDimension(String wanted) {
+        String here=Stations.dim(mc);
+        if(here.equals(wanted)) return false;
+        check(stations.fly && stations.portals.containsKey(here) && stations.portals.containsKey(wanted),
+            "Registreer beide kanten van het portaal en zet vliegen aan.");
+        if(portalCooldown>0) {info="Portaal afkoelen • "+(1+portalCooldown/20)+" s";return true;}
+        BlockPos door=pos(stations.portals.get(here).gate());
+        if(mc.level.hasChunkAt(door)) check(state(door).getBlock()==Blocks.NETHER_PORTAL,"Portaal niet meer actief.");
+        if(!waitingGate) {
+            crossing=wanted;
+            flight.gate(door);
+            if(!mc.player.blockPosition().equals(door)){beginWalk(List.of(door));return true;}
+            waitingGate=true;portalTicks=0;
+        }
+        info="In portaal naar "+wanted;
+        check(++portalTicks<320,"Portaal reageert niet.");
+        return true;
+    }
+    private boolean pickup(){
+        if(mc.player.getInventory().getFreeSlot()<0 || !stations.fly && ground==null)return false;
+        var zone=new AABB(pos(job.a())).minmax(new AABB(pos(job.b()))).inflate(1.6);
+        ItemEntity closest=null;double distance=Double.MAX_VALUE;
+        boolean settlingDrop=false;
+        for(var ent:mc.level.entitiesForRendering()) {
+            if(!(ent instanceof ItemEntity item) || !item.isAlive() || !zone.contains(item.position())
+                    || !supplies.isDrop(item.getItem()) || lost.contains(item.getId()))continue;
+            var p=item.blockPosition();
+            if(!item.onGround() && settle<15 && !item.isInLava() && !item.isOnFire() && !item.isInWater()){
+                settlingDrop=true;continue;
+            }
+            if(item.isInLava() || item.isOnFire() || !item.onGround() || item.isInWater()
+                    || state(p.below()).getBlock()==Blocks.MAGMA_BLOCK || !canStand(p) && !p.equals(mc.player.blockPosition())){
+                if(lost.add(item.getId())) lostDrops++;
+                continue;
+            }
+            double d=item.distanceToSqr(mc.player);
+            if(d<distance) {distance=d;closest=item;}
+        }
+        if(closest==null)return settlingDrop;
+        dropId=closest.getId();pickupPos=closest.blockPosition();pickupWait=0;collecting=true;
+        if(!mc.player.blockPosition().equals(pickupPos)) beginWalk(List.of(pickupPos));
+        return true;
+    }
+    private boolean dropTick(){
+        var e=mc.level.getEntity(dropId);
+        if(e==null || !e.isAlive() || e.isInLava() || e.isOnFire() || e.isInWater() || !e.blockPosition().equals(pickupPos) || ++pickupWait>100) {
+            if(e!=null && e.isAlive() && (e.isInLava() || e.isOnFire() || e.isInWater() || pickupWait>100)
+                && lost.add(dropId))lostDrops++;
+            collecting=false;clearRoute();return false;
+        }
+        if(goals!=null) arrived();
+        else if(pickupWait>16){if(lost.add(dropId)) lostDrops++;collecting=false;}
+        info="Drops ophalen";return true;
+    }
+    boolean recover(String reason){
+        if(!mining && !storage)return false;
+        clearRoute();stopDigging();
+        if(!inPortal() && exit==null && supplies.canResume(Stations.dim(mc),mc.player.blockPosition()))return true;
+        if(depot!=null && !depot.done() && depot.fail(reason)){
+            crossing=null;waitingGate=false;return true;
+        }
+        if(collecting){collecting=false;if(lost.add(dropId))lostDrops++;return true;}
+        if(supplies.busy() && supplies.skipStorage(reason)) {
+            crossing=null; waitingGate=false;return true;
+        }
+        if(current!=null && sequence<0 && (reason.contains("zicht") || reason.contains("weigert") || reason.contains("positie")
+           || reason.contains("veranderd") || reason.contains("bereik") || reason.contains("breekt niet") || reason.contains("weigerde"))) {
+            if(tries.merge(current,1,Integer::sum)>=2) skip(current,reason);
+            current=null;cooldown=3;return true;
+        }
+        if(workStart!=null && !supplies.busy() && !inPortal() && exit==null && targets.contains(workStart)) {
+            skip(workStart,reason);return true;
+        }
+        return false;
+    }
+    private void selectBlock() {
+        var inv=mc.player.getInventory();
+        for(int i=0;i<9;i++) {
+            var stack=inv.getItem(i);
+            if(!stack.isEmpty() && stack.getItem() instanceof BlockItem item
+                    && id(item.getBlock().defaultBlockState()).equals("minecraft:"+job.block())) {
+                inv.setSelectedSlot(i); return;
+            }
+        }
+        throw new IllegalStateException("Zet "+job.block()+" in de hotbar en hervat.");
+    }
+    private void use(BlockHitResult hit) {
+        var player=mc.player;
+        var held=player.getMainHandItem();
+        Vec3 delta=hit.getLocation().subtract(player.getEyePosition());
+        float yaw=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
+        float pitch=(float)-Math.toDegrees(Math.atan2(delta.y,delta.horizontalDistance()));
+        float y=Steering.turn(player.getYRot(),yaw,44),x=Steering.turn(player.getXRot(),pitch,38);
+        player.setYRot(y);player.setXRot(x);
+        if(Math.abs(Steering.turn(y,yaw,180)-y)>.6 || Math.abs(x-pitch)>.6)return;
+        if(++hold<2 && !mining)return;
+        check(hold<=240,"Blok breekt niet. Controleer je tool of bouwrechten.");
+        check(player.isWithinBlockInteractionRange(hit.getBlockPos(),0),"Doel buiten bereik.");
+        int before=counter();
+        if(mining) {
+            check(player.hasCorrectToolForDrops(state(current)), "Pak het juiste gereedschap en hervat.");
+            check(!held.isDamageableItem() || held.getMaxDamage()-held.getDamageValue()>Math.max(3,held.getMaxDamage()/10),
+                "Gereedschap bijna stuk. Repareer of wissel het.");
+            digging=true;
+            boolean hitBlock=hold==1 ? mc.gameMode.startDestroyBlock(current,hit.getDirection())
+                : mc.gameMode.continueDestroyBlock(current,hit.getDirection());
+            check(hitBlock,"Minecraft weigert het blok te breken.");
+            player.swing(InteractionHand.MAIN_HAND,held.getAttackAnimation(),false);
+        } else {
+            var ctx=new BlockPlaceContext(player,InteractionHand.MAIN_HAND,held,hit);
+            check(ctx.getClickedPos().equals(current) && ctx.canPlace() && state(current).isAir(),"Onveilige plaatsing afgebroken.");
+            var anim=held.getAttackAnimation();
+            var result=mc.gameMode.useItemOn(player,InteractionHand.MAIN_HAND,hit);
+            check(result.consumesAction(),"Plaatsing geweigerd. Controleer positie en steunvlak.");
+            player.swing(InteractionHand.MAIN_HAND,anim,false);
+        }
+        // Never count a locally predicted block as complete. Wait for vanilla's
+        // acknowledgement of the interaction, and check the reconciled state.
+        if(building || state(current).isAir() || !mc.gameMode.isDestroying() && counter()!=before) {
+            check(counter()!=before,"Geen bevestigingsnummer ontvangen.");
+            sequence=counter(); acknowledged=false; ackTicks=0; digging=false;
+        }
+    }
+    private void followStrip(){
+        if(!mining || !stations.fly || steps.isEmpty() || goals!=null || collecting || inPortal()
+                || supplies.busy() || returnPoint!=null || exit!=null || ++sinceBreak>25)return;
+        // Move at the same time as aiming, breaking or awaiting confirmation.
+        // Cut a corner only after the preceding tile is inside pickup range.
+        Vec3 here=mc.player.position();
+        while(steps.size()>1 && here.distanceToSqr(Vec3.atBottomCenterOf(steps.peekFirst()))<.24)
+            steps.removeFirst();
+        if(!flight.stride(steps.peekFirst()))steps.clear();
+    }
+    private boolean descend(){
+        if(!stations.fly || !sweeping || previousBlock==null || previousBlock.getY()!=layer ||
+                mc.player.getY()<layer+.8 || mc.player.getY()>layer+1.6 ||
+                mc.player.blockPosition().distSqr(previousBlock)>10 || !flight.floorAt(previousBlock)
+                || visited.contains(previousBlock))return false;
+        // A newly cleared cell becomes the work floor for the rest of the row.
+        visited.add(previousBlock);
+        beginWalk(List.of(previousBlock));return true;
+    }
+    boolean tick() {
+        if(mining && scanned){
+            long now=System.nanoTime();
+            if(clock!=0)activeNanos+=now-clock;
+            clock=now;
+        }
+        boolean finished=workTick();
+        if(!finished)followStrip();
+        return finished;
+    }
+    private boolean workTick() {
+        if(stations.fly){flight.speed(stations.cruise);flight.control();}
+        if(job.type()==Job.Kind.WAIT) {
+            info="Nog "+((total-done+19)/20)+" s"; return ++done>=total;
+        }
+        if(portalCooldown>0) portalCooldown--;
+        if(cooldown>0) {cooldown--;return false;}
+        if(collecting && dropTick())return false;
+        if(goals!=null) {
+            boolean reached=arrived();
+            return reached && job.type()==Job.Kind.WALK && !inPortal() && exit==null;
+        }
+        if(returnPoint!=null){
+            var back=returnPoint;
+            if(back.distSqr(mc.player.blockPosition())<=4 || !stations.fly
+                || mc.level.hasChunkAt(back) && !flight.safe(back))returnPoint=null;
+            else {beginWalk(List.of(back));return false;}
+        }
+        if(exit!=null) {
+            check(exit.distSqr(mc.player.blockPosition())<256,"Aankomst wijkt af van het gekoppelde portaal.");
+            if(!exit.equals(mc.player.blockPosition())) {flight.gate(exit);beginWalk(List.of(exit));return false;}
+            exit=null;flight.stop();
+        }
+        if(supplies!=null && supplies.busy()) {
+            steps.clear();
+            if(relocateDimension(supplies.dim()))return false;
+            BlockPos p=supplies.destination();
+            if(p!=null && !p.equals(mc.player.blockPosition())) {beginWalk(List.of(p));return false;}
+            supplies.atStation(); info=supplies.info; return false;
+        }
+        if(depot!=null && !depot.done() && depot.started()){
+            if(relocateDimension(depot.dimension()))return false;
+            BlockPos p=depot.target();
+            if(p!=null && !p.equals(mc.player.blockPosition())){beginWalk(List.of(p));return false;}
+            depot.tick();info=depot.info;
+            if(storage)done=depot.placed();
+            return false;
+        }
+        if(relocateDimension(dimension))return false;
+        verifyProgress();
+        if(job.type()==Job.Kind.WALK) {
+            BlockPos p=pos(job.a());
+            check(mc.level.getWorldBorder().isWithinBounds(p),"Doel buiten de wereldgrens.");
+            if(mc.player.blockPosition().equals(p)) return true;
+            beginWalk(List.of(p));return false;
+        }
+        if(!scanned){
+            scannedTotal=0;
+            var a=pos(job.a());var b=pos(job.b());
+            check(a.getY()>=mc.level.getMinY() && b.getY()>=mc.level.getMinY() && a.getY()<=mc.level.getMaxY() && b.getY()<=mc.level.getMaxY(),"Hoogte buiten de wereld.");
+            if(!mc.level.hasChunkAt(a)||!mc.level.hasChunkAt(b)){
+                check(stations.fly,"Ga dichterbij of zet vliegen aan.");
+                var dest=new BlockPos((a.getX()+b.getX())/2,mc.player.getBlockY(),(a.getZ()+b.getZ())/2);
+                if(mc.player.blockPosition().distSqr(dest)>64) {
+                    var v=Vec3.atBottomCenterOf(dest).subtract(mc.player.position());
+                    beginWalk(List.of(BlockPos.containing(mc.player.position().add(v.normalize().scale(Math.min(24,v.length()))))));
+                    return false;
+                }
+            }
+            if(depot!=null && !depot.done()){
+                check(mc.level.hasChunkAt(a)&&mc.level.hasChunkAt(b),"Ga dichter bij de selectie.");
+                depot.tick();info=depot.info;return false;
+            }
+            if(storage){
+                if(!finalDump && job.unload()){
+                    finalDump=true;
+                    if(supplies.needStorage(true))return false;
+                }
+                return true;
+            }
+            scan();
+        }
+        if(sequence>=0) {
+            info="Controle op "+current.toShortString();
+            if(++ackTicks>=120) {
+                sequence=-1;
+                if(mining){skip(current,"geen bevestiging");return false;}
+                throw new IllegalStateException("Server reageert niet op het laatste blok. Controleer de selectie.");
+            }
+            if(!acknowledged) return false;
+            // Under latency the update and the cumulative ack can be one
+            // or two ticks apart. Keep ownership until the state settles.
+            boolean accepted=mining ? state(current).isAir() : matches(current);
+            if(!accepted && ackTicks<8)return false;
+            sequence=-1;
+            check(accepted,"Server weigerde de wijziging op "+current.toShortString()+".");
+            completedBlock();
+            // The previous change is confirmed. Select the next visible block
+            // this tick instead of sleeping between every two interactions.
+            if(building){cooldown=1;return false;}
+        }
+        // An authoritative world update can arrive while vanilla is still
+        // working on the block (an instant break on the server). Local
+        // predictions always take the sequence/ack path above.
+        if(mining && digging && current!=null && mc.level.hasChunkAt(current) && state(current).isAir()){
+            stopDigging();completedBlock();
+        }
+        if(mining && current==null) {
+            if(nextLayer())return false;
+            if(!targets.isEmpty() && supplies.needStorage(false)) return false;
+            if(!targets.isEmpty() && descend())return false;
+            if(targets.isEmpty() || done-pickups>=(sweeping?64:28) && targets.size()>6) {
+                if(++settle<9){info="Drops laten landen";return false;}
+                if(pickup())return false;
+                pickups=done;
+                if(targets.isEmpty() && !finalDump) {
+                    finalDump=true;
+                    if(supplies.needStorage(true))return false;
+                }
+            }
+        }
+        if(targets.isEmpty()) {
+            info="Eindcontrole";
+            if(++settle<6) return false;
+            for(var p:BlockPos.betweenClosed(pos(job.a()),pos(job.b()))) {
+                if(mining) { if(!mc.level.hasChunkAt(p) || matches(p)) skipped.add(p.immutable()); }
+                else check(mc.level.hasChunkAt(p) && matches(p),"Eindcontrole mislukt op "+p.toShortString()+".");
+            }
+            if(mining)log.accept(String.format(Locale.forLanguageTag("nl-NL"),"Tempo • %.2f blokken/s • %d items opgepakt",rate(),itemsPicked));
+            if(mining)log.accept(done+" blokken weg • "+skipped.size()+" overgeslagen • "+lostDrops+" drops genegeerd");
+            return true;
+        }
+        settle=0;
+        check(mc.player.mayBuild() && !mc.player.isSpectator(),"Je kunt hier niet bouwen.");
+        check(mc.player.onGround() || mc.player.getAbilities().flying,"Ga op een stabiele plek staan.");
+        if(building)selectBlock();
+        if(current==null) choose();
+        if(current==null) return false;
+        workStart=null;
+        if(mining && hold==0 && !supplies.equip(current)){current=null;return false;}
+        check(mc.level.hasChunkAt(current) && (mining ? matches(current) : state(current).isAir()),"Doel is veranderd.");
+        check(available(current), "Onveilige positie bij "+current.toShortString()+".");
+        var hit=findHit(mc.player.getEyePosition(),current);
+        check(hit!=null,"Geen zicht meer op het blok. Herpositioneer en hervat.");
+        info=(mining?"Graven":"Bouwen")+" op "+current.toShortString();
+        use(hit);
+        return false;
+    }
+}

@@ -1,0 +1,7 @@
+{
+ "key.category.autopilot.controls": "AutoPilot",
+ "key.autopilot.mark": "Select corner A / B",
+ "key.autopilot.open": "Open local dashboard",
+ "key.autopilot.fly": "Toggle flight",
+ "key.autopilot.stop": "Emergency stop and clear queue"
+}

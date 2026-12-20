@@ -1,0 +1,212 @@
+package nl.timon.autopilot;
+
+import com.google.gson.JsonObject;
+import static nl.timon.autopilot.DepotPlan.*;
+import java.net.*;
+import java.net.http.*;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.CompletableFuture;
+
+public class Tests {
+    static int checks;
+    static void ok(boolean b) {
+        checks++;
+        if(!b)throw new AssertionError("Controle "+checks);
+    }
+    static void reject(JsonObject o) {
+        try {Job.parse(o,-64,319);throw new AssertionError("Onverwacht geaccepteerd: "+o);}
+        catch(IllegalArgumentException expected){checks++;}
+    }
+    static void flight(){
+        var m=new FlightMotion();
+        double y=81.25, excursion=0;
+        boolean alwaysReturned=true;
+        for(int i=0;i<12000;i++){
+            double before=y;
+            y+=m.next(y,0,false,true,true);
+            excursion=Math.max(excursion,Math.abs(y-81.25));
+            if(Math.abs(before-81.25)>1e-6 && Math.abs(y-81.25)>1e-6)alwaysReturned=false;
+        }
+        ok(excursion>0 && excursion<=.051);
+        ok(alwaysReturned && Math.abs(y-81.25)<1e-6);
+        m.reset();
+        double dy=0;
+        for(int i=0;i<18;i++)dy=m.next(85,0,false,false,true);
+        ok(dy<0);
+        ok(Math.abs(m.next(85+dy,0,false,true,true)+dy)<1e-6);
+        m.reset();
+        for(int i=0;i<50;i++)dy=m.next(85,0,false,true,false);
+        ok(dy==0);
+        ok(m.next(85,0,true,true,true)==0);
+        m.reset();
+        for(int i=0;i<18;i++)dy=m.next(85+i*.2,.2,false,true,true);
+        ok(dy<0);
+        ok(m.next(91,.2,false,true,true)==.2);
+        m.reset();
+        for(int i=0;i<11;i++)dy=m.next(85-i*.2,-.2,false,true,true);
+        ok(dy>0);
+        ok(m.next(83.05,-.2,false,true,true)==-.2);
+        m.reset();
+        for(int i=0;i<18;i++)dy=m.next(85,0,false,true,true);
+        ok(dy>0);
+        ok(m.next(115,0,false,true,true)==0);
+    }
+    static void cruiseAndRejoin(){
+        ok(Steering.limit(1)<Steering.limit(2) && Steering.limit(2)<Steering.limit(3));
+        ok(Steering.turn(178,-175,8)==185 && Steering.turn(-178,175,8)==-185);
+        ok(Steering.turn(0,178,60)==60 && Steering.turn(0,-178,60)==-60);
+        ok(Steering.step(.03,.54,.54)==.03);
+        for(int mode=1;mode<=3;mode++){
+            double x=0,last=0;
+            int ticks=0;
+            boolean smooth=true;
+            while(x<36-.00001 && ++ticks<200){
+                double v=Steering.step(36-x,last,Steering.limit(mode));
+                if(v<=0 || v>Steering.limit(mode) || v>last+.10001 || x+v>36.00001)smooth=false;
+                x+=v;last=v;
+            }
+            ok(smooth && Math.abs(36-x)<.00001);
+            ok(ticks<=(mode==1?130:mode==2?90:72));
+        }
+        ok(Rejoin.delay(0)==5 && Rejoin.delay(1)==10 && Rejoin.delay(2)==20);
+        ok(Rejoin.delay(3)==40 && Rejoin.delay(4)==60 && Rejoin.delay(5)<0);
+        ok(Rejoin.blocked("multiplayer.disconnect.banned.reason",""));
+        ok(Rejoin.blocked("multiplayer.disconnect.not_whitelisted",""));
+        ok(Rejoin.blocked("","Invalid session"));
+        ok(!Rejoin.blocked("disconnect.timeout","Connection lost"));
+        ok(!Rejoin.blocked("multiplayer.disconnect.flying","Flying is not enabled on this server"));
+        var a=java.util.UUID.randomUUID();var b=java.util.UUID.randomUUID();
+        ok(Rejoin.matching("A:1234",a,b,"a:1234",a,b));
+        ok(!Rejoin.matching("a:1234",a,b,"a:2345",a,b));
+        ok(!Rejoin.matching("a",a,b,"a",b,b));
+        ok(!Rejoin.matching("a",a,b,"a",a,a));
+        ok(!Rejoin.matching("a",a,b,null,a,b));
+    }
+    static void miningRoute(){
+        for(int w:new int[]{1,5,6,64})for(int d:new int[]{1,4,8,64})
+            for(boolean east:new boolean[]{false,true})for(boolean south:new boolean[]{false,true}){
+                int x=-997,z=-1603;
+                int ox=x+(east?w-1:0),oz=z+(south?d-1:0);
+                var strip=Strip.near(x,z,w,d,ox,oz);
+                int[] ordered=new int[w*d];
+                for(int dx=0;dx<w;dx++)for(int dz=0;dz<d;dz++)
+                    ordered[strip.index(x+dx,z+dz)]=dx+dz*w;
+                boolean adjacent=strip.index(ox,oz)==0;
+                for(int i=1;i<ordered.length;i++){
+                    int a=ordered[i],b=ordered[i-1];
+                    adjacent&=Math.abs(a%w-b%w)+Math.abs(a/w-b/w)==1;
+                }
+                ok(adjacent);
+            }
+        for(int i=1;i<=3;i++){
+            boolean safe=Steering.pace(0,i)==0;
+            for(double d=.01;d<5;d+=.01){
+                double speed=Steering.pace(d,i);
+                safe&=speed>0 && speed<=Math.min(d,.285);
+            }
+            ok(safe);
+        }
+    }
+    static void jobs(){
+        var o=new JsonObject();reject(o);
+        o.addProperty("type","WAIT");o.addProperty("seconds",0);reject(o);
+        o.addProperty("seconds",86400);ok(Job.parse(o,-64,319).seconds()==86400);
+        o.addProperty("seconds",86401);reject(o);
+        o.addProperty("type","MINE");o.addProperty("block","terrain");
+        o.addProperty("x",12);o.addProperty("z",-45);o.addProperty("y",23);
+        o.addProperty("x2",-19);o.addProperty("y2",-8);o.addProperty("z2",-76);
+        reject(o);o.addProperty("confirm","true");reject(o);
+        o.addProperty("confirm",true);ok(Job.parse(o,-64,319).a().x()==12);
+        o.addProperty("block","chest");reject(o);o.addProperty("block","minecraft:air");reject(o);
+        o.addProperty("block","gravel");o.addProperty("y2",-9);reject(o);
+        o.addProperty("y2",-8);o.addProperty("type","BUILD");reject(o);
+        o.addProperty("type","WALK");o.addProperty("x","");reject(o);
+        o.addProperty("x",25);o.addProperty("y",320);reject(o);
+        o.addProperty("y",319);ok(Job.parse(o,-64,319).type()==Job.Kind.WALK);
+        o.addProperty("x",29999985);reject(o);
+        o.addProperty("type","EXEC");reject(o);
+    }
+    static void plans(){
+        var logs=new Stock(0,0,0,4,0,7);
+        var far=plan(logs,2,3,33);
+        ok(far.size()==3 && far.localBench() && far.planksNeeded()==28 && far.makeChests()==3);
+        ok(plan(logs,2,3,3).planksNeeded()==24);
+        ok(!plan(logs,2,3,12).localBench());
+        ok(plan(logs,2,3,13).localBench());
+        var tight=plan(new Stock(0,0,0,4,0,6),2,3,50);
+        ok(!tight.localBench() && tight.boxes()==2 && tight.overflow());
+        ok(plan(new Stock(0,0,0,0,0,3),4,5,-1).overflow());
+        ok(plan(new Stock(0,0,0,0,0,2),4,5,-1).size()==0);
+        ok(plan(new Stock(1,0,0,0,0,0),2,2,-1).size()==1);
+        ok(plan(new Stock(0,0,1,2,4,0),2,2,-1).boxes()==1);
+        ok(plan(new Stock(3,0,1,0,0,0),3,4,-1).planksNeeded()==0);
+        ok(need(Part.SHELL,logs,2,-1)==0);
+        ok(need(Part.SHELL,logs,4,-1)==4);
+        ok(need(Part.LOG,new Stock(0,0,0,0,0,0),2,-1)==7);
+        ok(need(Part.LOG,new Stock(0,0,0,0,0,0),2,3)==6);
+        ok(need(Part.CHEST,new Stock(1,0,1,2,0,0),2,3)==1);
+        ok(estimate(java.util.List.of(1728,1,1729),8)==4);
+        ok(estimate(java.util.List.of(32768),8)==8);
+        var o=new JsonObject();o.addProperty("type","DEPOT");o.addProperty("confirm",true);
+        for(String key:java.util.List.of("x","y","z","x2","y2","z2"))o.addProperty(key,42);
+        reject(o);o.addProperty("depot",9);reject(o);
+        o.addProperty("depot",1);ok(!Job.parse(o,-64,319).unload());
+        o.addProperty("unload","true");ok(!Job.parse(o,-64,319).unload());
+        o.addProperty("unload",true);ok(Job.parse(o,-64,319).unload());
+        o.addProperty("type","MINE");o.addProperty("block","terrain");o.addProperty("autoSize",true);
+        var j=Job.parse(o,-64,319);ok(j.autoSize() && !j.unload());
+        o.addProperty("depot",-1);reject(o);
+        o.addProperty("depot",0);ok(!Job.parse(o,-64,319).autoSize());
+    }
+    static void access() throws Exception {
+        var st=new Stations();
+        var a=new Job.Pos(1,2,3);var b=new Job.Pos(2,2,3);
+        var chest=new Stations.Chest("minecraft:overworld",a,a,"minecraft:chest",b,false);
+        ok(st.find(chest.dim(),a)==null);st.chests.add(chest);
+        ok(st.find(chest.dim(),b)==chest && st.find("minecraft:the_nether",b)==null);
+        var src=st.setSource(chest,true);
+        ok(st.find(chest.dim(),b).source() && !st.chests.contains(chest));
+        var file=java.nio.file.Files.createTempFile("ap-test",".json");
+        try{
+            st.fly=true;st.cruise=3;st.reconnect=false;Profile.save(file,st);
+            var copy=Profile.read(file);
+            ok(!copy.fly && copy.flySpeed==2 && copy.find(chest.dim(),a).source());
+            ok(copy.cruise==3 && !copy.reconnect);
+            copy.remove(src);ok(copy.find(chest.dim(),a)==null && copy.find(chest.dim(),b)==null);
+            java.nio.file.Files.writeString(file,"{\"chests\":[{\"dim\":\"minecraft:overworld\",\"stand\":{\"x\":1},\"box\":{\"x\":2},\"type\":\"minecraft:chest\"}],\"portals\":{}}");
+            ok(!Profile.read(file).chests.getFirst().source());
+            ok(Profile.read(file).cruise==2 && Profile.read(file).reconnect);
+        }finally{java.nio.file.Files.deleteIfExists(file);}
+    }
+    static void http() throws Exception {
+        try(var w=new Web();var client=HttpClient.newHttpClient()) {
+            String origin=w.address(),bearer="Bearer "+w.link().getFragment();
+            var get=HttpRequest.newBuilder(URI.create(origin+"/api/state"));
+            var read=HttpResponse.BodyHandlers.ofString();
+            ok(client.send(get.build(),read).statusCode()==401);
+            var view=client.send(HttpRequest.newBuilder(URI.create(origin)).build(),read);
+            ok(view.statusCode()==200 && !view.body().contains(w.link().getFragment()));
+            ok(view.headers().firstValue("Content-Security-Policy").isPresent());
+            w.publish(java.util.Map.of("online",true));
+            ok(client.send(get.header("Authorization",bearer).build(),read).body().contains("online"));
+            var post=HttpRequest.newBuilder(URI.create(origin+"/api/action")).header("Authorization",bearer)
+                .header("Content-Type","application/json").POST(HttpRequest.BodyPublishers.ofString("{\"action\":\"stop\"}"));
+            ok(client.send(post.build(),read).statusCode()==400);
+            ok(client.send(post.setHeader("Origin","https://example.org").build(),read).statusCode()==403);
+            ok(!w.emergency.get());
+            ok(client.send(post.setHeader("Origin",origin).build(),read).statusCode()==202);
+            ok(w.emergency.getAndSet(false));
+            ok(client.send(post.POST(HttpRequest.BodyPublishers.ofString("{bad")).build(),read).statusCode()==400);
+            ok(client.send(post.POST(HttpRequest.BodyPublishers.ofString("a".repeat(2200))).build(),read).statusCode()==413);
+            var result=client.sendAsync(post.POST(HttpRequest.BodyPublishers.ofString("{\"action\":\"pause\"}")).build(),read);
+            Web.Request r=null;
+            for(int i=0;i<100 && r==null;i++){Thread.sleep(10);r=w.poll();}
+            ok(r!=null && r.body().get("action").getAsString().equals("pause"));
+            r.result().complete("");
+            ok(result.get(2,TimeUnit.SECONDS).statusCode()==200);
+        }
+    }
+    public static void main(String[] args) throws Exception {
+        jobs();plans();flight();cruiseAndRejoin();miningRoute();access();http();System.out.println(checks+" controles geslaagd.");
+    }
+}

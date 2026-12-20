@@ -1,0 +1,7 @@
+{
+  "required": true,
+  "package": "nl.timon.autopilot.mixin",
+  "compatibilityLevel": "JAVA_25",
+  "client": ["MiningMixin", "PredictionMixin", "AckMixin", "UseMixin", "ContentMixin", "DisconnectInfo"],
+  "injectors": { "defaultRequire": 1 }
+}

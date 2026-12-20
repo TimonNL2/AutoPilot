@@ -1,0 +1,300 @@
+package nl.timon.autopilot;
+
+import net.minecraft.client.Minecraft;
+import net.minecraft.client.player.LocalPlayer;
+import net.minecraft.core.*;
+import net.minecraft.world.level.block.Blocks;
+import net.minecraft.world.phys.*;
+import java.util.*;
+
+/** Continuous flight with a grid search around obstacles. No teleport or custom movement packets. */
+final class Flight implements Walker {
+    private final Minecraft mc;
+    private final Deque<BlockPos> path=new ArrayDeque<>();
+    private BlockPos target,gate;
+    private LocalPlayer held;
+    private final FlightMotion motion=new FlightMotion();
+    private boolean originalFly,landing,automatic,walking;
+    private float originalSpeed,assignedSpeed;
+    private net.minecraft.world.level.GameType mode;
+    private int stuck,blocked,cruise=2;
+    private Vec3 velocity=Vec3.ZERO,previous;
+    void speed(int value){cruise=value;}
+    private record Node(BlockPos p,Node prev,int cost,int h) {}
+    private final Atlas atlas;
+    Flight(Minecraft c,Atlas atlas){mc=c;this.atlas=atlas;}
+    void gate(BlockPos p){gate=p;}
+    public boolean busy(){return target!=null;}
+    public boolean running(){return target!=null;}
+    public void begin(List<BlockPos> goals){
+        target=goals.getFirst();blocked=stuck=0;path.clear();velocity=Vec3.ZERO;previous=null;
+        control();
+    }
+    static boolean supported(Minecraft c){
+        return c.player.onGround() || !room(c,-.006);
+    }
+    private static boolean room(Minecraft c,double delta){
+        return c.level.noBlockCollision(c.player,c.player.getBoundingBox().move(0,delta,0).deflate(.0001));
+    }
+    boolean landing(){return landing;}
+    boolean needsLanding(){
+        return held!=null && held==mc.player && !(originalFly && held.getAbilities().mayfly) && !supported(mc);
+    }
+    void detach(){
+        stop();
+        if(held!=null && held==mc.player){
+            var a=held.getAbilities();
+            if(a.getFlyingSpeed()==assignedSpeed) a.setFlyingSpeed(originalSpeed);
+            if(mc.gameMode!=null && mc.gameMode.getPlayerMode()==mode) a.flying=originalFly && a.mayfly && !held.onGround();
+        }
+        held=null;
+        landing=automatic=false;
+        motion.reset();
+    }
+    // Called before vanilla input and physics. The same controller runs while
+    // flying by hand, waiting for a job, travelling or servicing a container.
+    void update(boolean enabled,boolean job,int speed){
+        LocalPlayer p=mc.player;
+        if(held!=null && (p!=held || mc.gameMode==null || mc.gameMode.getPlayerMode()!=mode)) detach();
+        if(p==null || mc.level==null || !p.isAlive() || p.isPassenger() || p.isSpectator() || mc.gameMode==null) {
+            if(held!=null) detach();
+            return;
+        }
+        if(!enabled && held==null)return;
+        var a=p.getAbilities();
+        boolean floor=supported(mc);
+        if(!enabled && (floor || originalFly && a.mayfly)) {detach();return;}
+        if(held==null){
+            held=p;
+            mode=mc.gameMode.getPlayerMode();
+            originalFly=a.flying;
+            assignedSpeed=originalSpeed=a.getFlyingSpeed();
+            if(!floor)p.setDeltaMovement(p.getDeltaMovement().multiply(1,0,1));
+        }
+        landing=!enabled;
+        automatic=job && enabled;
+        if(a.getFlyingSpeed()!=assignedSpeed)originalSpeed=a.getFlyingSpeed();
+        assignedSpeed=automatic ? originalSpeed : switch(speed){
+            case 1 -> .025f;
+            case 3 -> .075f;
+            default -> originalSpeed;
+        };
+        a.setFlyingSpeed(assignedSpeed);
+        boolean jump=mc.options.keyJump.isDown(), down=mc.options.keyShift.isDown();
+        if(walking && automatic && floor && !jump && !down){
+            walking=false;
+            a.flying=false;
+            var speedNow=p.getDeltaMovement();
+            p.setDeltaMovement(speedNow.x,-.015,speedNow.z);
+            motion.reset();
+            return;
+        }
+        walking=false;
+        // Avoid restarting vanilla flight every tick while standing on a floor.
+        if(floor && !jump && !originalFly && (!automatic ||
+                p.getDeltaMovement().lengthSqr()<1e-10)) {
+            a.flying=false;
+            // Make actual contact when working from a solid floor. Vanilla
+            // applies a large mining penalty if the player is still hovering.
+            if(automatic)p.setDeltaMovement(0,-.015,0);
+            motion.reset();
+            return;
+        }
+        a.flying=true;
+        if(mc.isPaused())return;
+        // Vanilla applies this vertical key acceleration after the tick callback.
+        double keys=((jump?1:0)-(down?1:0))*(assignedSpeed*3f);
+        Vec3 v=p.getDeltaMovement();
+        double desired=automatic ? v.y : jump==down ? 0 : v.y+keys;
+        if(!a.mayfly && !p.isInWater() && !p.isInLava())
+            desired=motion.next(p.getY(),desired,floor,room(mc,.05),room(mc,-.05));
+        else motion.reset();
+        p.setDeltaMovement(v.x,desired-keys,v.z);
+    }
+    void control(){
+        if(held==null || held!=mc.player || landing)throw new IllegalStateException("Vliegen is nu niet beschikbaar.");
+        automatic=true;
+        held.getAbilities().flying=!held.onGround();
+        held.setDeltaMovement(Vec3.ZERO);
+    }
+    void release(){
+        stop();
+        automatic=false;
+    }
+    public void stop(){
+        if(held!=null && held==mc.player && automatic) held.setDeltaMovement(Vec3.ZERO);
+        walking=false;path.clear();target=null;gate=null;velocity=Vec3.ZERO;previous=null;
+    }
+    boolean safe(BlockPos p) {
+        if(p.getY()<mc.level.getMinY() || p.getY()>=mc.level.getMaxY()
+            || !mc.level.getWorldBorder().isWithinBounds(p))return false;
+        for(int i=0;i<2;i++){
+            var q=p.above(i);var s=atlas.known(mc.level,q);
+            if(s==null)return false;
+            if(!s.isAir() && !(s.getBlock()==Blocks.NETHER_PORTAL && gate!=null && q.distSqr(gate)<40))return false;
+        }
+        var below=atlas.known(mc.level,p.below());
+        return below!=null && below.getBlock()!=Blocks.LAVA && !below.is(Blocks.MAGMA_BLOCK) && !below.is(Blocks.FIRE) && !below.is(Blocks.CACTUS);
+    }
+    private int dist(BlockPos p) {
+        return Math.abs(p.getX()-target.getX())+Math.abs(p.getY()-target.getY())+Math.abs(p.getZ()-target.getZ());
+    }
+    private void plan(BlockPos start) {
+        var open=new PriorityQueue<Node>(Comparator.<Node>comparingInt(n->n.cost+n.h).thenComparingInt(Node::h));
+        var seen=new HashSet<BlockPos>();
+        Node best=new Node(start,null,0,dist(start)); open.add(best);seen.add(start);
+        for(int i=0;i<1300 && !open.isEmpty();i++){
+            Node n=open.remove();
+            if(n.h<best.h) best=n;
+            if(n.h==0 || n.cost>=36 && n.h<dist(start)-6) break;
+            for(var d:Direction.values()){
+                BlockPos p=n.p.relative(d);
+                if(seen.add(p) && safe(p)) open.add(new Node(p,n,n.cost+1,dist(p)));
+            }
+        }
+        if(best.h>0 && (best.prev==null || best.h+8>dist(start))) {
+            var trail=atlas.trail(mc.level,start,target);
+            if(!trail.isEmpty() && dist(trail.getLast())<best.h+1) {
+                for(var p:trail) {
+                    if(!safe(p) || path.size()>=96)break;
+                    path.addLast(p);
+                }
+                if(!path.isEmpty())return;
+            }
+        }
+        if(best.prev==null) throw new IllegalStateException("Geen vrije vliegroute naar "+target.toShortString()+".");
+        for(var n=best;n.prev!=null;n=n.prev) path.addFirst(n.p);
+    }
+    // Conservative swept player volume. Each short span contains the entire
+    // body between samples, including both shoulders when turning a corner.
+    private boolean clear(Vec3 from,Vec3 to){
+        var level=mc.level;
+        var probe=new BlockPos.MutableBlockPos();
+        double width=mc.player.getBbWidth()*.5-.00001;
+        double height=mc.player.getBbHeight()-.00001;
+        int n=Math.max(1,(int)Math.ceil(from.distanceTo(to)*2.5));
+        double x=from.x,y=from.y,z=from.z;
+        for(int i=1;i<=n;i++){
+            double t=(double)i/n;
+            double X=from.x+(to.x-from.x)*t,Y=from.y+(to.y-from.y)*t,Z=from.z+(to.z-from.z)*t;
+            int first=(int)Math.floor(Math.min(y,Y)+.00001);
+            int top=(int)Math.floor(Math.max(y,Y)+height);
+            if(first<level.getMinY() || top>level.getMaxY())return false;
+            for(int bx=(int)Math.floor(Math.min(x,X)-width);bx<=Math.floor(Math.max(x,X)+width);bx++)
+                for(int bz=(int)Math.floor(Math.min(z,Z)-width);bz<=Math.floor(Math.max(z,Z)+width);bz++){
+                    probe.set(bx,first-1,bz);
+                    if(!level.hasChunkAt(probe) || !level.getWorldBorder().isWithinBounds(probe))return false;
+                    var base=level.getBlockState(probe);
+                    if(base.is(Blocks.LAVA) || base.is(Blocks.MAGMA_BLOCK) || base.is(Blocks.FIRE)
+                        || base.is(Blocks.SOUL_FIRE) || base.is(Blocks.CACTUS) || base.is(Blocks.CAMPFIRE))return false;
+                    for(int by=first;by<=top;by++){
+                        probe.set(bx,by,bz);
+                        var block=level.getBlockState(probe);
+                        if(!block.isAir() && !(gate!=null && block.is(Blocks.NETHER_PORTAL) && probe.distSqr(gate)<40))return false;
+                    }
+                }
+            x=X;y=Y;z=Z;
+        }
+        return true;
+    }
+    // A work step never jumps between platforms or walks on an unconfirmed
+    // block. Stay grounded so normal survival tool speed and pickups work.
+    boolean floorAt(BlockPos p){
+        if(!safe(p))return false;
+        BlockPos b=p.below();
+        var floor=mc.level.getBlockState(b);
+        return floor.isCollisionShapeFullBlock(mc.level,b) && floor.getFluidState().isEmpty()
+            && !floor.is(Blocks.CAMPFIRE) && !floor.is(Blocks.SOUL_CAMPFIRE);
+    }
+    boolean stride(BlockPos goal){
+        if(!automatic || target!=null || !supported(mc) || !floorAt(goal))return false;
+        Vec3 here=mc.player.position();
+        Vec3 delta=Vec3.atBottomCenterOf(goal).subtract(here);
+        double length=delta.horizontalDistance();
+        if(Math.abs(delta.y)>.01 || length>4.5)return false;
+        if(length<.035)return true;
+        double pace=Steering.pace(length,cruise);
+        var move=new Vec3(delta.x*pace/length,0,delta.z*pace/length);
+        var next=here.add(move);
+        if(!clear(here,next) || !floorAt(BlockPos.containing(next)))return false;
+        var body=mc.player.getBoundingBox().expandTowards(move).deflate(.0001);
+        if(!mc.level.noBlockCollision(mc.player,body))return false;
+        walking=true;
+        mc.player.setDeltaMovement(move);
+        return true;
+    }
+    private Vec3 waypoint(Vec3 here){
+        Vec3 end=Vec3.atBottomCenterOf(target);
+        double length=here.distanceTo(end);
+        Vec3 ahead=length<=16 ? end : here.lerp(end,16.0/length);
+        if(clear(here,ahead)){
+            path.clear();
+            return ahead;
+        }
+        while(!path.isEmpty() && here.distanceToSqr(Vec3.atBottomCenterOf(path.peekFirst()))<.008)
+            path.removeFirst();
+        if(path.isEmpty())plan(mc.player.blockPosition());
+        // String pulling on the local A* path. Bounded lookahead keeps long
+        // trips independent of world size. Never follow a stale map blindly.
+        BlockPos best=null;
+        int count=0;
+        for(BlockPos b:path){
+            if(++count>14)break;
+            if(!clear(here,Vec3.atBottomCenterOf(b)))break;
+            best=b;
+        }
+        if(best!=null){
+            while(!path.peekFirst().equals(best))path.removeFirst();
+            return Vec3.atBottomCenterOf(best);
+        }
+        // A door or lid may be moving, or the previous target was at an edge.
+        path.clear();
+        Vec3 center=Vec3.atBottomCenterOf(mc.player.blockPosition());
+        if(here.distanceToSqr(center)>.001 && clear(here,center))return center;
+        return null;
+    }
+    boolean drive(){
+        if(target==null)return false;
+        var player=mc.player;
+        Vec3 here=player.position(),end=Vec3.atBottomCenterOf(target);
+        // Do not finish a descent a few centimetres above a solid work
+        // floor. Even a small gap would cause the airborne mining penalty.
+        if(here.distanceToSqr(end)<.005 && player.blockPosition().equals(target)){
+            if(!floorAt(target) || supported(mc))return true;
+            // Small velocities may be rounded away by vanilla. Let normal
+            // collision handling settle the last fraction onto the known floor.
+            if(++blocked>12)throw new IllegalStateException("Landen op de werkvloer lukt niet.");
+            player.setDeltaMovement(0,-.08,0);
+            return false;
+        }
+        Vec3 goal=waypoint(here);
+        if(goal==null){
+            velocity=Vec3.ZERO;
+            if(++blocked>24)throw new IllegalStateException("Geen vrije doorgang bij "+player.blockPosition().toShortString()+".");
+            return false;
+        }
+        Vec3 delta=goal.subtract(here);
+        double length=delta.length();
+        if(previous!=null && previous.distanceToSqr(here)<.0001 && velocity.lengthSqr()>.001) {
+            if(++stuck>22)throw new IllegalStateException("De server houdt de speler tegen. Controleer de route.");
+        } else stuck=0;
+        previous=here;
+        double limit=Steering.limit(cruise);
+        if(Math.abs(delta.y)>.001)limit=Math.min(limit,.36*length/Math.abs(delta.y));
+        double speed=Steering.step(length,velocity.length(),limit);
+        Vec3 v=delta.normalize().scale(speed);
+        if(length>speed*1.6 && velocity.lengthSqr()>.0001 && velocity.dot(v)>0){
+            Vec3 blended=velocity.normalize().lerp(v.normalize(),.58).normalize().scale(speed);
+            Vec3 next=here.add(blended);
+            if(clear(here,next) && clear(next,goal))v=blended;
+        }
+        if(!mc.level.noBlockCollision(player,player.getBoundingBox().expandTowards(v).deflate(.0001))){
+            path.clear();velocity=Vec3.ZERO;
+            if(++blocked>20) throw new IllegalStateException("Obstakel bij "+player.blockPosition().toShortString()+".");
+            return false;
+        }
+        blocked=0;velocity=v;
+        player.setDeltaMovement(v);
+        return false;
+    }
+}

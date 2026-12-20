@@ -1,0 +1,17 @@
+{
+  "schemaVersion": 1,
+  "id": "timon_autopilot",
+  "version": "0.4.0",
+  "name": "AutoPilot",
+  "description": "Lokaal dashboard met taken voor je eigen Minecraft-speler.",
+  "environment": "client",
+  "entrypoints": { "client": ["nl.timon.autopilot.AutoPilot"] },
+  "mixins": ["timon_autopilot.mixins.json"],
+  "depends": {
+    "fabricloader": ">=0.19.5",
+    "minecraft": "26.3",
+    "java": ">=25",
+    "fabric-api": ">=0.162.0"
+  },
+  "suggests": { "baritone-meteor": "*" }
+}

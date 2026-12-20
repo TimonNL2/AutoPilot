@@ -1,0 +1,100 @@
+<!doctype html>
+<html lang="nl">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>AutoPilot · Werkplaats</title><link rel="stylesheet" href="/style.css"><script defer src="/app.js"></script>
+</head>
+<body>
+<header><div class="wrap row">
+<div class="brand"><svg viewBox="0 0 42 43" aria-hidden="true"><path fill="#c6ff79" d="M21 1 40 11 21 21 2 11Z"/><path fill="#80c356" d="M2 14 19 23V42L2 32Z"/><path fill="#548636" d="m23 23 17-9v18l-17 10Z"/><path fill="#122017" d="m11 11 10-5 10 5-10 5-4-2 5-3-3-1-5 3Z"/></svg>AutoPilot <small>0.4.0</small></div>
+<nav><button class="on" data-page="work">Werkplaats</button><button data-page="places">Locaties</button><button data-page="history">Logboek</button></nav>
+<button id="stop" class="danger"><i></i>Noodstop <kbd>F9</kbd></button>
+</div></header>
+<main class="wrap">
+<div class="row heading"><div><div class="eyebrow"><span id="led"></span><span id="status">Verbinding maken</span></div><h1 id="title">Werkplaats</h1></div>
+<div class="right"><strong id="player">—</strong><div id="world" class="mono">Minecraft 26.3</div></div></div>
+<div id="banner" hidden></div>
+<section class="stats">
+<div><small>Positie · XYZ</small><b id="position">—</b></div>
+<div><small>Gezondheid</small><b id="health">—</b></div>
+<div><small>Vrije slots</small><b id="slots">—</b></div>
+<div><small>In de hand</small><b id="hand">—</b></div>
+<div><small>Beweging</small><b id="movement">—</b></div>
+</section>
+<section id="work" class="layout">
+<div class="stack">
+<article>
+<div class="row"><h2>Nieuwe taak</h2><button class="sub" data-page="places" id="linkPlaces">Locaties</button></div>
+<form id="prompt"><input id="line" autocapitalize="off" autocomplete="off" placeholder="mine 120 74 -80 135 64 -65 met opslag" aria-label="Opdracht"><button class="soft" type="submit">Invullen</button></form>
+<div class="types">
+<button class="on" data-type="MINE">Graven</button><button data-type="BUILD">Bouwen</button><button data-type="DEPOT">Opslag</button><button data-type="WALK">Reizen</button><button data-type="WAIT">Wachten</button>
+</div>
+<form id="job">
+<div id="coords">
+<div class="row"><label for="dimension">Dimensie</label><select id="dimension"></select></div>
+<div class="row coordsHead"><label id="pt">Hoek A</label><button type="button" class="sub" id="here">Mijn positie</button></div>
+<div class="xyz" id="a"></div>
+<div id="cornerB"><div class="row coordsHead"><label>Hoek B</label><button type="button" class="sub" id="useMarks">Neem F7-selectie over</button></div>
+<div class="xyz" id="b"></div></div>
+</div>
+<div class="row" id="filter"><label for="block">Blokkeuze</label><select id="block"></select></div>
+<div id="storagePlan">
+<div class="row" id="depotToggle"><label for="autoStore">Opslag naast de mijn bouwen</label><label class="switch"><input id="autoStore" type="checkbox"><span></span></label></div>
+<div id="depotChoices" hidden>
+<div class="row"><label for="depotCount">Shulkerboxen</label><select id="depotCount"></select></div>
+<div class="row" id="unloadRow"><label for="unload">Ook mijn huidige graafmaterialen lossen</label><label class="switch"><input id="unload" type="checkbox"><span></span></label></div>
+<div id="cost" class="mono"></div>
+<button type="button" class="sub" id="lastMine">Gebruik laatste mijngebied</button>
+</div></div>
+<div class="row" id="delay" hidden><label for="seconds">Wachttijd in seconden</label><input id="seconds" type="number" value="60" min="1" max="86400"></div>
+<p class="hint" id="explain"></p>
+<div class="row preview" id="preview"><span id="size">Kies beide hoeken</span><button type="button" id="scan" class="sub">Scan gebied</button></div>
+<button class="primary wide" id="plan" type="submit">In wachtrij zetten</button>
+</form>
+</article>
+<article><div class="row"><h2>Inventory</h2><small id="itemCount"></small></div><div class="chips" id="inventory"></div></article>
+</div>
+<div class="stack">
+<article class="mapCard">
+<div class="row"><h2 id="mapTitle">Omgeving</h2><div class="row"><button id="zoom" class="sub">Chunkkaart</button><button id="mode" class="sub" hidden>Omgeving</button></div></div>
+<div class="map"><canvas id="map" width="600" height="270"></canvas><div class="compass">↑ N</div><div id="hover" class="mono">33 × 33</div></div>
+<div class="row" id="slider" hidden><small id="layerText"></small><input type="range" id="layer" aria-label="Y-laag"><button class="sub" id="follow">Volg</button></div>
+<div id="legend"></div>
+</article>
+<article>
+<div class="row"><h2>Wachtrij <span class="counter" id="count">0</span></h2><small id="completed">0 klaar</small></div>
+<div id="message">Wachten op verbinding</div><progress id="progress" max="1" value="0" hidden></progress><div id="details" class="mono"></div>
+<div id="tasks"></div><div class="row actions"><button class="primary" id="start">Start</button><button id="pause" class="soft">Pauze</button></div>
+</article>
+</div>
+</section>
+<section id="places" class="layout" hidden>
+<div class="stack">
+<article><div class="row"><h2>Opslag</h2><small id="accessCount">0 / 128</small></div>
+<p>Open een kist, vat of shulkerbox in Minecraft en kies <b>Bot AAN</b> voor opslag. Met <b>Bron AAN</b> mag hij er uitsluitend bouwmaterialen uit halen. De knop hieronder registreert de opslag waar je naar kijkt.</p>
+<div id="boxes"></div><div class="row actions"><button data-set="chest" class="primary">＋ Kist aanwijzen</button><button class="sub" data-set="clearBoxes">Wis kisten</button></div></article>
+<article><div class="row"><h2>Werkbanken</h2><small>In de buurt</small></div><p>AutoPilot vergelijkt de reis met het hout voor een nieuwe werkbank. De keuze zie je in het logboek.</p><div id="tables"></div></article>
+<article><h2>XP-farm</h2><p>Ga op de slagplek staan en kijk recht naar het punt waar de monsters komen. Gebruik Mending. Met een zwaard in de hotbar en een vrije tweede hand kan de bot tijdens het repareren met het zwaard slaan.</p>
+<div id="xpPoint"></div><div class="row actions"><button data-set="xp" class="primary">Slagplek opslaan</button><button class="sub" data-set="clearXp">Wis plek</button></div></article>
+<article><h2>Mijn locaties</h2><form id="bookmark"><input id="name" maxlength="28" placeholder="Bijv. Witch farm" aria-label="Naam locatie"><button class="soft">Hier opslaan</button></form><div id="saved"></div></article>
+</div>
+<div class="stack">
+<article><div class="row"><h2>Vliegen</h2><label class="switch"><input type="checkbox" id="fly" aria-label="Vliegen"><span></span></label></div>
+<div class="row flightChoice"><label for="flightSpeed">Handmatig vliegen</label><select id="flightSpeed"><option value="1">Rustig</option><option value="2" selected>Normaal</option><option value="3">Snel</option></select></div>
+<div class="row flightChoice"><label for="cruise">Bot · kruissnelheid</label><select id="cruise"><option value="1">Rustig · 5,7 b/s</option><option value="2" selected>Normaal · 8,4 b/s</option><option value="3">Snel · 10,8 b/s</option></select></div>
+<p><kbd id="flightKey">V</kbd> Aan of uit &nbsp; <kbd>Spatie</kbd> Stijgen &nbsp; <kbd>Shift</kbd> Dalen</p>
+<div id="flightStatus" class="mono" role="status"></div><p id="flightHint"></p>
+<div class="mono inset" id="bar"></div></article>
+<article><div class="row"><h2>Opnieuw verbinden</h2><label class="switch"><input type="checkbox" id="reconnect" aria-label="Opnieuw verbinden na een onderbreking"><span></span></label></div>
+<p id="rejoinHint"></p><div class="mono inset" id="rejoinState"></div></article>
+<article><h2>Netherportaal</h2><p>Ga op de grond vlak voor een actief portaal staan, sla deze kant op en loop er zelf door. Doe hetzelfde aan de overkant. Houd beide uitgangen vrij. Voor automatisch oversteken moet vliegen aan staan.</p>
+<div id="gates"></div><div class="row actions"><button data-set="portal" class="primary">Deze kant opslaan</button><button class="sub" data-set="clearPortals">Wis paar</button></div></article>
+<article><h2>Bediening</h2><p><kbd>F7</kbd> Richt op een blok en markeer hoek A, daarna B.</p><p><kbd>F8</kbd> Open dit lokale dashboard.</p><p><kbd>F9</kbd> Stop de huidige taak en wis de wachtrij.</p><p id="retention"></p><p><kbd>Shift + F8</kbd> Kopieer de tijdelijke link als je browser niet opent. Houd de link privé.</p></article>
+</div>
+</section>
+<section id="history" hidden><article><div class="row"><h2>Activiteit</h2><small>Laatste 80 meldingen</small></div><div id="logs"></div></article></section>
+<footer>AutoPilot <span>·</span> Fabric 26.3 <span>·</span> Alleen op deze pc</footer>
+</main>
+<dialog id="confirm"><h2>Gebied controleren</h2><p id="review"></p><div class="row actions"><button id="back" class="soft">Terug</button><button id="ok" class="primary">Bevestigen</button></div></dialog>
+<div id="toast" role="status" hidden></div>
+</body></html>

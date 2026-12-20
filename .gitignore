@@ -1,0 +1,38 @@
+# Build, tijdelijke werkmappen en speldata
+/.cache/
+/build/
+/run/
+/mods/
+/config/
+/saves/
+/logs/
+/crash-reports/
+/screenshots/
+/upload/
+/deps/
+*.log
+*.class
+*.jar
+!downloads/*/AutoPilot-*-mc*.jar
+*.zip
+*.mp4
+*.webm
+*.tmp
+*.jfr
+*.hprof
+# Lokale sessies en sleutels
+.env
+.env.*
+*.pem
+*.key
+*.p12
+*.jks
+fixture-link
+*.local.*
+/.claude/settings.local.json
+# IDE en OS
+.idea/
+.vscode/
+*.iml
+.DS_Store
+Thumbs.db
