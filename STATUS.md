@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 13:23:11 UTC · BEZIG · Project overdraagbaar maken
+
+- **Door** Codex op `main`
+- **Doel en stand** Claude en Codex hebben dezelfde werkwijze. Architectuur, tests, grenzen en wensen zijn gedocumenteerd.
+- **Bestanden** `AGENTS.md`, `CLAUDE.md`, `docs/ARCHITECTUUR.md`, `docs/OVERDRACHT.md`, `docs/ROADMAP.md`, `docs/TESTEN.md`
+- **Controle** Geslaagd met twee aparte lokale clones en een testremote. Een vergeten bestand, verouderde branch en dashboardlink werden tegengehouden.
+- **Volgende stap** Controleer een nieuwe clone, de documentatielinks, de JAR en de overdracht.
+
 ## 2026-12-20 13:18:46 UTC · BEZIG · Project overdraagbaar maken
 
 - **Door** Codex op `main`
