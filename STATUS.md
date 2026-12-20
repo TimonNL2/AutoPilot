@@ -3,6 +3,14 @@
 Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). De bijbehorende commit vind je met `git log -1 -- STATUS.md`. De laatste spelversie met meetresultaten is [0.4.0](TESTVERSLAG.md).
 
 <!-- VOORTGANG -->
+## 2026-12-20 13:18:46 UTC · BEZIG · Project overdraagbaar maken
+
+- **Door** Codex op `main`
+- **Doel en stand** Voortgang en broncode kunnen nu samen worden vastgelegd. De startpagina verwijst naar de actieve taak.
+- **Bestanden** `README.md`, `tools/Voortgang.java`
+- **Controle** Bestanden van 0.4.0 gecontroleerd. De publicatieproef volgt nog.
+- **Volgende stap** Test de overdracht tussen twee werkkopieën en leg spelregels en testscenario’s vast.
+
 ## 2026-12-20 · BEZIG · Project overdraagbaar maken
 
 - **Door** Codex op `main`
