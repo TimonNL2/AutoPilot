@@ -130,7 +130,7 @@ final class Work {
     }
     private void clearRoute(){
         if(goals!=null && walker!=null) walker.stop();
-        goals=null; stationary=travelTicks=0;steps.clear();
+        goals=null; stationary=travelTicks=0;steps.clear();approach=null;
     }
     /** Hand the main hand to the meal for a moment. */
     void meal(){stopDigging();hold=0;if(stations.fly)flight.control();}
@@ -203,15 +203,18 @@ final class Work {
         walker=stations.fly?flight:ground;
         check(walker!=null,"Buiten bereik. Loop dichterbij of installeer Baritone.");
         check(!candidates.isEmpty(),"Geen veilige werkplek gevonden. Ga zelf dichterbij.");
-        goals=candidates;steps.clear();
+        goals=candidates;steps.clear();approach=null;
         travelTicks=stationary=0;
         lastFeet=Flight.feet(mc.player);
         walker.begin(goals);
         if(walker==flight)flight.drive();
     }
+    // Centre of a work area that is not loaded yet, while flying there.
+    private BlockPos approach;
     private boolean arrived() {
         BlockPos here=Flight.feet(mc.player);
         boolean reached=walker==flight ? flight.drive() : goals.contains(here) && mc.player.onGround();
+        if(walker==flight){var news=flight.news();if(news!=null)log.accept(news);}
         if (reached) {
             walker.stop(); goals=null;
             cooldown=walker==flight?0:3;
@@ -221,7 +224,8 @@ final class Work {
         if (!here.equals(lastFeet)) { lastFeet=here; stationary=0; }
         check(++stationary < 20*25, "Geen beweging gedurende 25 seconden.");
         check(travelTicks<12 || walker.running(), "Baritone heeft geen begaanbare route gevonden.");
-        info="Onderweg naar "+goals.getFirst().toShortString();
+        info=walker==flight && flight.following()?"Volgt je opgenomen route • nog "+flight.trailLeft()+" punten"
+            :"Onderweg naar "+goals.getFirst().toShortString();
         return false;
     }
     private void scan() {
@@ -446,8 +450,11 @@ final class Work {
         previousBlock=current;
         if(mining && stations.fly && current.getY()==standY()){
             sinceBreak=0;
-            if(steps.size()>=4)steps.removeFirst();
-            steps.addLast(current);
+            // Walk along the middle of the lane, not from side to side.
+            if(strip.middle(current.getX(),current.getZ())){
+                if(steps.size()>=4)steps.removeFirst();
+                steps.addLast(current);
+            }
         }
         if(mining && done%8==0)survey.refresh(mc.level,layer,skipped);
         current=null;visited.clear();digging=false;hold=0;
@@ -1091,6 +1098,8 @@ final class Work {
         if(portalCooldown>0) portalCooldown--;
         if(cooldown>0) {cooldown--;return false;}
         if(collecting && dropTick())return false;
+        if(approach!=null && (mc.level.hasChunkAt(approach)
+                || mc.level.hasChunkAt(pos(job.a())) && mc.level.hasChunkAt(pos(job.b())))){clearRoute();return false;}
         if(goals!=null) {
             boolean reached=arrived();
             if(!reached && walker==flight && flight.obstacle()!=null){digTick(flight.obstacle());return false;}
@@ -1139,6 +1148,9 @@ final class Work {
             if(!mc.level.hasChunkAt(a)||!mc.level.hasChunkAt(b)){
                 check(stations.fly,"Ga dichterbij of zet vliegen aan.");
                 var dest=new BlockPos((a.getX()+b.getX())/2,mc.player.getBlockY(),(a.getZ()+b.getZ())/2);
+                // Aim for the area itself, so a recorded route towards it is
+                // used. The last part, once it loads, goes in short hops.
+                if(!mc.level.hasChunkAt(dest)){beginWalk(List.of(dest));approach=dest;return false;}
                 if(Flight.feet(mc.player).distSqr(dest)>64) {
                     var v=Vec3.atBottomCenterOf(dest).subtract(mc.player.position());
                     beginWalk(List.of(BlockPos.containing(mc.player.position().add(v.normalize().scale(Math.min(24,v.length()))))));

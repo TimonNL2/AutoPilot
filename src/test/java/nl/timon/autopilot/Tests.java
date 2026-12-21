@@ -24,7 +24,7 @@ public class Tests {
         for(int z=0;z<=200;z++)r.record("n",200,70,z);
         int first=r.points();
         r.pause();
-        for(int x=0;x<=200;x++)r.record("n",x,71,2);
+        for(int x=0;x<=200;x++)r.record("n",x,70,2);
         ok(first>90 && r.points()<first+10);
         var path=r.find("n",new int[]{0,70,0},new int[]{200,70,200});
         ok(path!=null && path.size()>80 && Routes.d2(path.getLast(),200,70,200)<=64*64 && Routes.d2(path.getFirst(),0,70,0)<=24*24);
@@ -32,6 +32,20 @@ public class Tests {
         int before=r.points();
         ok(r.erase("n",-5,-5,50,5)>5 && r.points()<before && r.export().get("n").get("e").length%2==0);
         ok(r.eraseRoute("n",200,100)>0 && r.points()==0 && r.eraseRoute("n",0,0)==0);
+        // Two separate routes: the one that leads to the goal wins, also when
+        // the other one passes closer to the start. The exit is the point
+        // nearest to the goal, and the route is followed in full.
+        var two=new Routes();
+        for(int z=0;z<=60;z++)two.record("n",2,70,-z);
+        two.pause();
+        for(int x=0;x<=300;x++)two.record("n",x,70,x<150?40+x/3:90);
+        var way=two.find("n",new int[]{0,70,0},new int[]{300,70,130});
+        ok(way!=null && way.getFirst()[2]>=40 && Routes.d2(way.getLast(),300,70,90)<=9 && way.size()>90);
+        for(int i=1;i<way.size();i++)ok(Routes.d2(way.get(i),way.get(i-1)[0],way.get(i-1)[1],way.get(i-1)[2])<=36);
+        ok(two.find("n",new int[]{300,70,92},new int[]{300,70,150})==null);
+        // Straight pieces go in one line, corners are not cut off.
+        var bend=java.util.List.of(new int[]{4,0,0},new int[]{8,0,0},new int[]{12,0,0},new int[]{12,0,4},new int[]{12,0,8});
+        ok(Routes.reach(0,0,0,bend,.75)==2 && Routes.reach(0,0,0,bend.subList(0,1),.75)==0);
         r.pause();r.record("n",500,70,500);r.record("n",900,70,900);
         ok(r.find("n",new int[]{500,70,500},new int[]{900,70,900})==null);
     }
@@ -118,20 +132,24 @@ public class Tests {
                 boolean adjacent=strip.index(ox,oz)==0;
                 for(int i=1;i<ordered.length;i++){
                     int a=ordered[i],b=ordered[i-1];
-                    adjacent&=Math.abs(a%w-b%w)+Math.abs(a/w-b/w)==1;
+                    adjacent&=Math.abs(a%w-b%w)+Math.abs(a/w-b/w)<=3;
                 }
                 ok(adjacent);
             }
+        // Lanes of three: both sides of a column go before the next column.
+        var lanes=Strip.near(0,0,9,7,0,0);
+        ok(lanes.index(0,1)==1 && lanes.index(0,2)==2 && lanes.index(1,2)==3 && lanes.index(1,0)==5 && lanes.index(8,3)==27);
+        ok(lanes.middle(4,1) && !lanes.middle(4,0) && !lanes.middle(4,2) && lanes.middle(4,4) && lanes.middle(4,6));
         // Mining follows the strip: the front is the next open cells in
         // serpentine order, whatever order the targets were found in.
         var strip=Strip.near(0,0,5,3,0,0);
         var cells=new java.util.ArrayList<int[]>();
         for(int z=2;z>=0;z--)for(int x=4;x>=0;x--)if(!(z==0 && x<2))cells.add(new int[]{x,z});
         var front=strip.front(cells,c->c[0],c->c[1],3);
-        ok(front.size()==3 && front.get(0)[0]==2 && front.get(0)[1]==0 && front.get(2)[0]==4 && front.get(2)[1]==0);
-        cells.removeIf(c->c[1]==0);
+        ok(front.size()==3 && front.get(0)[0]==0 && front.get(0)[1]==1 && front.get(1)[1]==2 && front.get(2)[0]==1 && front.get(2)[1]==2);
+        cells.removeIf(c->c[0]==0);
         front=strip.front(cells,c->c[0],c->c[1],2);
-        ok(front.get(0)[0]==4 && front.get(0)[1]==1 && front.get(1)[0]==3 && front.get(1)[1]==1);
+        ok(front.get(0)[0]==1 && front.get(0)[1]==2 && front.get(1)[0]==1 && front.get(1)[1]==1);
         ok(strip.front(java.util.List.<int[]>of(),c->c[0],c->c[1],3).isEmpty());
         for(int i=1;i<=3;i++){
             boolean safe=Steering.pace(0,i)==0;

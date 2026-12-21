@@ -49,7 +49,7 @@ final class Flight implements Walker {
     public boolean busy(){return target!=null;}
     public boolean running(){return target!=null;}
     public void begin(List<BlockPos> goals){
-        target=goals.getFirst();blocked=stuck=0;path.clear();velocity=Vec3.ZERO;previous=null;noRoute=false;following=false;holding=waited=0;
+        target=goals.getFirst();blocked=stuck=0;path.clear();velocity=Vec3.ZERO;previous=null;noRoute=told=false;trail.clear();detours=0;news=null;holding=waited=0;
         control();
     }
     /** The cell the body stands in. On soul sand, mud, slabs or a path the
@@ -153,7 +153,7 @@ final class Flight implements Walker {
     }
     public void stop(){
         if(held!=null && held==mc.player && automatic) held.setDeltaMovement(Vec3.ZERO);
-        walking=false;path.clear();target=null;gate=null;velocity=Vec3.ZERO;previous=null;obstacle=null;
+        walking=false;path.clear();trail.clear();target=null;gate=null;velocity=Vec3.ZERO;previous=null;obstacle=null;
     }
     boolean safe(BlockPos p) {
         if(p.getY()<mc.level.getMinY() || p.getY()>=mc.level.getMaxY()
@@ -189,35 +189,86 @@ final class Flight implements Walker {
      *  fly to the known cell closest to it and plan again from there. */
     static final int BUDGET=60000;
     private Routes routes;
-    private boolean noRoute,following;
+    // Points of a recorded route still ahead. Followed point by point; the
+    // grid search only bridges the way to the route and blocked pieces.
+    private final Deque<BlockPos> trail=new ArrayDeque<>();
+    private boolean noRoute,told,edge;
+    private int detours;
+    private double beyond;
+    private String news;
+    boolean following(){return !trail.isEmpty();}
+    int trailLeft(){return trail.size();}
+    /** One message for the log about the route choice, or null. */
+    String news(){var n=news;news=null;return n;}
     // Ticks to wait for chunks ahead to load, and how long we waited.
     private int holding,waited;
     void routes(Routes r){routes=r;}
     private void plan(BlockPos start){
-        following=false;
         if(routes!=null && !noRoute && dist(start)>48){
             var known=routes.find(Stations.dim(mc),new int[]{start.getX(),start.getY(),start.getZ()},
                 new int[]{target.getX(),target.getY(),target.getZ()});
             if(known!=null){
-                // Reach the first point of a route the player flew before
-                // with the normal search, then follow that route.
-                BlockPos entry=new BlockPos(known.getFirst()[0],known.getFirst()[1],known.getFirst()[2]);
-                BlockPos real=target;
-                try{
-                    target=entry;
-                    if(start.distManhattan(entry)>2)search(start);else path.clear();
-                    var end=path.isEmpty()?start:path.peekLast();
-                    if(end.distManhattan(entry)<=2){
-                        for(var q:known)path.addLast(new BlockPos(q[0],q[1],q[2]));
-                        following=true;
-                        return;
-                    }
-                }catch(IllegalStateException ignored){
-                }finally{target=real;}
-                noRoute=true;
+                path.clear();trail.clear();detours=0;
+                for(var q:known)trail.addLast(new BlockPos(q[0],q[1],q[2]));
+                news="Volgt je opgenomen route • "+known.size()+" punten";
+                return;
             }
+            if(!told && routes.has(Stations.dim(mc)))news="Geen opgenomen route dicht genoeg bij start en doel. Zoekt zelf een weg.";
+            told=true;
         }
         search(start);
+    }
+    /** Next point to fly to on the recorded route. Null when a way around must
+     *  be flown first (path), chunks must load (holding) or the route ended. */
+    private Vec3 followTrail(Vec3 here){
+        while(trail.size()>1 && here.distanceToSqr(Vec3.atBottomCenterOf(trail.peekFirst()))<.12)trail.removeFirst();
+        var first=trail.peekFirst();
+        double away=here.distanceTo(Vec3.atBottomCenterOf(first));
+        if(trail.size()==1 && away<1){trail.clear();return null;}
+        boolean far=away>24;
+        var window=new ArrayList<BlockPos>();
+        for(var q:trail){if(window.size()==9)break;window.add(q);}
+        for(var q:window)if(!around(q)){edge=true;break;}
+        if(!far){
+            if(!around(first)){holding=2;return null;}
+            var line=new ArrayList<int[]>();
+            for(var q:window.subList(0,Math.min(8,window.size())))line.add(new int[]{q.getX(),q.getY(),q.getZ()});
+            for(int i=Routes.reach(here.x-.5,here.y,here.z-.5,line,.75);i>=0;i--){
+                var goal=Vec3.atBottomCenterOf(window.get(i));
+                if(!around(window.get(i)) || !clear(here,goal))continue;
+                for(int k=0;k<i;k++)trail.removeFirst();
+                if(i>0)detours=0;
+                if(i+1<window.size()){
+                    // Keep the speed when the route goes straight on.
+                    var on=Vec3.atBottomCenterOf(window.get(i+1)).subtract(goal);
+                    double same=Math.max(0,goal.subtract(here).normalize().dot(on.normalize()));
+                    beyond=same*same*on.length();
+                }
+                return goal;
+            }
+        }
+        // Too far from the route, or this piece is blocked: fly around to the
+        // first point that is free, then go on along the route.
+        if(++detours>12){
+            trail.clear();noRoute=true;news="Opgenomen route is geblokkeerd bij "+first.toShortString()+". Zoekt zelf een weg.";
+            return null;
+        }
+        if(!far){
+            int drop=0;
+            while(drop<window.size() && around(window.get(drop)) && !safe(window.get(drop)))drop++;
+            for(int i=0;i<drop;i++)trail.removeFirst();
+            if(trail.isEmpty())return null;
+        }
+        var real=target;
+        try{target=trail.peekFirst();search(feet(mc.player));}
+        catch(IllegalStateException unreachable){path.clear();trail.removeFirst();}
+        finally{target=real;}
+        return null;
+    }
+    /** The body near this cell touches loaded chunks only. */
+    private boolean around(BlockPos p){
+        return mc.level.hasChunkAt(p.offset(1,0,1)) && mc.level.hasChunkAt(p.offset(-1,0,-1))
+            && mc.level.hasChunkAt(p.offset(1,0,-1)) && mc.level.hasChunkAt(p.offset(-1,0,1));
     }
     private void search(BlockPos start) {
         path.clear();
@@ -369,6 +420,9 @@ final class Flight implements Walker {
         return true;
     }
     private Vec3 waypoint(Vec3 here){
+        beyond=0;edge=false;
+        // The player chose this route, also where it passes over lava.
+        if(!trail.isEmpty())cautious=false;
         BlockPos stand=feet(mc.player);
         if(stand.getY()>here.y+.001){
             var top=new Vec3(here.x,stand.getY()+.001,here.z);
@@ -383,16 +437,30 @@ final class Flight implements Walker {
         // Longer trips follow the route, which keeps a block of air under
         // the player where there is room instead of skimming the ground.
         if(length<=6 && clear(here,ahead)){
-            path.clear();
+            path.clear();trail.clear();
             return ahead;
         }
         while(!path.isEmpty() && here.distanceToSqr(Vec3.atBottomCenterOf(path.peekFirst()))<.008)
             path.removeFirst();
+        // Back in sight of the recorded route: leave the way around.
+        if(!path.isEmpty() && !trail.isEmpty()){
+            var join=Vec3.atBottomCenterOf(trail.peekFirst());
+            if(here.distanceToSqr(join)<16*16 && clear(here,join))path.clear();
+        }
         // The next point of the route is not loaded yet: wait for it.
         if(!path.isEmpty() && !mc.level.hasChunkAt(path.peekFirst())){holding=Math.max(holding,5);return null;}
-        if(holding>0 && path.isEmpty() && --holding>0)return null;
-        if(path.isEmpty()){holding=0;plan(feet(mc.player));}
-        if(path.isEmpty() && holding>0)return null;
+        for(int i=0;i<2 && path.isEmpty();i++){
+            if(trail.isEmpty()){
+                if(holding>0 && --holding>0)return null;
+                holding=0;plan(feet(mc.player));
+            }
+            if(path.isEmpty() && !trail.isEmpty()){
+                holding=0;cautious=false;
+                var next=followTrail(here);
+                if(next!=null)return next;
+            }
+            if(path.isEmpty() && holding>0)return null;
+        }
         obstacle=null;
         if(dig!=null && !path.isEmpty()){
             // The next cell of a tunnel still has a block in it: let the task
@@ -418,8 +486,6 @@ final class Flight implements Walker {
             return Vec3.atBottomCenterOf(best);
         }
         // A door or lid may be moving, or the previous target was at an edge.
-        // A remembered route that is blocked now: search normally instead.
-        if(following){noRoute=true;following=false;}
         path.clear();
         Vec3 center=Vec3.atBottomCenterOf(feet(mc.player));
         if(here.distanceToSqr(center)>.001 && clear(here,center))return center;
@@ -483,9 +549,9 @@ final class Flight implements Walker {
         // Near the end of what is loaded: slow down so the server can send
         // the next chunks before we get there, instead of stopping dead.
         if(!path.isEmpty() && !path.peekLast().equals(target) && !mc.level.hasChunkAt(target)
-                && here.distanceToSqr(Vec3.atBottomCenterOf(path.peekLast()))<32*32)limit=Math.min(limit,.45);
+                && here.distanceToSqr(Vec3.atBottomCenterOf(path.peekLast()))<32*32 || edge)limit=Math.min(limit,.45);
         if(Math.abs(delta.y)>.001)limit=Math.min(limit,.36*length/Math.abs(delta.y));
-        double speed=Steering.step(length,velocity.length(),limit);
+        double speed=Math.min(length,Steering.step(length+beyond,velocity.length(),limit));
         Vec3 v=delta.normalize().scale(speed);
         if(length>speed*1.6 && velocity.lengthSqr()>.0001 && velocity.dot(v)>0){
             Vec3 blended=velocity.normalize().lerp(v.normalize(),.58).normalize().scale(speed);

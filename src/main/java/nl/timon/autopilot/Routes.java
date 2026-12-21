@@ -9,7 +9,7 @@ import java.util.*;
  *  of a known one joins it, so routes flown more often merge into one.
  *  Pure integer math, so it can be tested without the game. */
 final class Routes {
-    static final int STEP=4, SNAP=3, MAX=150_000;
+    static final int STEP=3, SNAP=2, JOIN=128, MAX=150_000;
     private static final Gson JSON=new Gson();
     // manual: recorded on purpose. Older files were learned automatically
     // and could contain dead ends, so those are not loaded.
@@ -77,11 +77,27 @@ final class Routes {
         if(g==null || g.nodes.isEmpty())return null;
         double straight=Math.sqrt(d2(start,goal[0],goal[1],goal[2]));
         if(straight<48)return null;
-        // Join a recorded route within 64 blocks and leave it where it comes
-        // closest to the goal.
-        int a=g.near(start[0],start[1],start[2],64);
-        int b=g.near(goal[0],goal[1],goal[2],(int)Math.min(96,straight/2));
-        if(a<0 || b<0 || a==b)return null;
+        // Judge every separate route on its own: join it at its point nearest
+        // to the start, leave it at its point nearest to the goal. Take the
+        // one with the shortest way outside a recorded route.
+        double leave=Math.max(96,straight/2),bestAway=Double.MAX_VALUE;
+        int a=-1,b=-1;
+        var seen=new boolean[g.nodes.size()];
+        for(int i=0;i<seen.length;i++){
+            if(seen[i])continue;
+            int from=i,to=i;double df=Double.MAX_VALUE,dt=Double.MAX_VALUE;
+            var next=new ArrayDeque<Integer>();next.add(i);seen[i]=true;
+            while(!next.isEmpty()){
+                int n=next.poll();var p=g.nodes.get(n);
+                double s=Math.sqrt(d2(p,start[0],start[1],start[2])),t=Math.sqrt(d2(p,goal[0],goal[1],goal[2]));
+                if(s<df){df=s;from=n;}
+                if(t<dt){dt=t;to=n;}
+                for(int m:g.links.getOrDefault(n,Set.of()))if(!seen[m]){seen[m]=true;next.add(m);}
+            }
+            if(from==to || df>JOIN || df>=straight || dt>leave || dt>straight-16)continue;
+            if(df+dt<bestAway){bestAway=df+dt;a=from;b=to;}
+        }
+        if(a<0)return null;
         // A* over the remembered graph.
         var cost=new HashMap<Integer,Double>();var prev=new HashMap<Integer,Integer>();
         var open=new PriorityQueue<double[]>(Comparator.comparingDouble(e->e[1]));
@@ -97,7 +113,7 @@ final class Routes {
                 if(nc<cost.getOrDefault(m,Double.MAX_VALUE)){cost.put(m,nc);prev.put(m,n);open.add(new double[]{m,nc+dist(g,m,b)});}
             }
         }
-        if(!cost.containsKey(b) || cost.get(b)>straight*3)return null;
+        if(!cost.containsKey(b) || cost.get(b)>straight*4+64)return null;
         var out=new ArrayList<int[]>();
         for(Integer n=b;n!=null;n=prev.get(n))out.add(g.nodes.get(n));
         Collections.reverse(out);
@@ -105,6 +121,23 @@ final class Routes {
     }
     private static double dist(Graph g,int a,int b){var p=g.nodes.get(a);return Math.sqrt(d2(p,g.nodes.get(b)[0],g.nodes.get(b)[1],g.nodes.get(b)[2]));}
 
+    boolean has(String d){var g=dims.get(d);return g!=null && !g.nodes.isEmpty();}
+    /** Furthest of the next points that can be flown to in one line while
+     *  every point in between stays within tol blocks of that line. */
+    static int reach(double x,double y,double z,List<int[]> next,double tol){
+        int best=0;
+        for(int i=1;i<next.size();i++){
+            var e=next.get(i);double ex=e[0]-x,ey=e[1]-y,ez=e[2]-z,l=ex*ex+ey*ey+ez*ez;
+            for(int k=0;k<i;k++){
+                var p=next.get(k);double px=p[0]-x,py=p[1]-y,pz=p[2]-z;
+                double t=l<1e-9?0:Math.max(0,Math.min(1,(px*ex+py*ey+pz*ez)/l));
+                double a=px-t*ex,b=py-t*ey,c=pz-t*ez;
+                if(a*a+b*b+c*c>tol*tol)return best;
+            }
+            best=i;
+        }
+        return best;
+    }
     int points(){int n=0;for(var g:dims.values())n+=g.nodes.size();return n;}
     void clear(){dims.clear();pause();dirty=true;version++;save();}
 

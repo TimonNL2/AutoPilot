@@ -4,6 +4,21 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-21 • 0.7.9 • Opgenomen route echt volgen, sneller graven
+
+- Status: KLAAR, nog niet in-game getest.
+- Melding van timon: bij reizen volgt hij de opgenomen route nog steeds niet. Oorzaken in de code:
+  1. Naar een graafgebied dat nog niet geladen was, vloog `Work` in sprongen van 24 blokken. Routes gelden pas vanaf 48 blokken, dus daar werd nooit een route gekozen.
+  2. Eén geblokkeerd stukje zette `noRoute` voor de hele reis.
+  3. Hij keek 24 routepunten vooruit (zo'n 100 blokken) en sneed daardoor bochten af.
+  4. Bij meer losse routes kon het beginpunt op een andere route liggen dan het eindpunt, en dan koos hij niets.
+- Fix: `Work.approach` geeft het echte doel door. `Flight.followTrail` volgt de punten met hoogstens 0,75 blok afwijking, vliegt om een blokkade heen en pakt de route weer op. `Routes.find` beoordeelt elke losse route apart, instappen kan binnen 128 blokken. Opnemen gaat om de 3 blokken. Het logboek meldt of een route gevolgd wordt.
+- Sneller: `Strip` graaft in banen van drie rijen. De speler loopt over de middelste rij, zodat lopen bij snel brekende blokken minder de rem is. Nog steeds laag voor laag.
+- Test: `java Build.java`, 290 controles geslaagd. Routekeuze ook gecontroleerd met een kopie van timons eigen opname, heen en terug.
+- Risico: vlieggedrag en oprapen in de buitenste rijen zijn nog niet in het spel gezien. JS is niet gewijzigd.
+- Volgende stap: in-game een reis naar een ver graafgebied en een laag van minstens 9 × 9 testen. Mogelijke versnelling daarna: de standaardpauze van Minecraft tussen twee blokken (`destroyDelay`), alleen in overleg met timon.
+
+
 ## 2026-12-21 • Project opgezet op timons laptop
 
 - Status: KLAAR. Geen wijzigingen in de code. 0.7.8 is nog niet in-game getest.
