@@ -67,11 +67,9 @@ final class Work {
     private int stationary, travelTicks, hold, ackTicks, cooldown, sequence=-1, settle, initialSlot;
     private boolean scanned, digging, acknowledged,verifyLayer;
     private BlockPos current,unconfirmed,returnPoint,previousBlock;
-    /** A break the server has not confirmed yet. Some servers answer the
-     *  interaction right away and send the block itself several ticks later.
-     *  Vanilla shows the block again in between, for a third of a second. */
+    /** A break the server has not confirmed yet. */
     private static final class Break {
-        final BlockState was;int age;boolean gone,solid,hidden;
+        final BlockState was;int age;boolean gone,solid;
         Break(BlockState was){this.was=was;}
     }
     private final Map<BlockPos,Break> pending=new HashMap<>();
@@ -134,24 +132,10 @@ final class Work {
         if(!ok) throw new IllegalStateException(error);
     }
     boolean ownsBreak() { return digging; }
-    void ack(int seq) { if(depot!=null)depot.ack(seq);if (sequence>=0 && seq>=sequence) acknowledged=true;hide(); }
+    void ack(int seq) { if(depot!=null)depot.ack(seq);if (sequence>=0 && seq>=sequence) acknowledged=true; }
     void verified(BlockPos p,BlockState s){
         var b=pending.get(p);
         if(b!=null){b.gone=s.isAir() || !s.equals(b.was);b.solid=!b.gone;}
-    }
-    /** Keep a broken block out of sight and out of the way until the server
-     *  has spoken, so the line goes on without a stop at every block. */
-    private void hide(){
-        for(var e:pending.entrySet()){
-            var b=e.getValue();
-            if(b.gone || !mc.level.hasChunkAt(e.getKey()) || !state(e.getKey()).equals(b.was))continue;
-            b.hidden=true;
-            mc.level.setBlock(e.getKey(),Blocks.AIR.defaultBlockState(),18);
-        }
-    }
-    /** Show what the server last told us again. */
-    private void reveal(BlockPos p,Break b){
-        if(b.hidden && !b.gone && mc.level!=null && mc.level.hasChunkAt(p) && state(p).isAir())mc.level.setBlock(p,b.was,18);
     }
     private int counter() {
         return ((PredictionMixin)mc.level).autopilot$predictions().currentSequence();
@@ -165,7 +149,7 @@ final class Work {
         goals=null; stationary=travelTicks=0;steps.clear();approach=null;
     }
     /** Hand the main hand to the meal for a moment. */
-    void meal(){stopDigging();hold=0;if(stations.fly)flight.control();}
+    void meal(){flight.halt();stopDigging();hold=0;if(stations.fly)flight.control();}
     void suspend() {
         clock=0;
         try {
@@ -180,7 +164,7 @@ final class Work {
             flight.dig(null);
             if((building || mining || storage || job.type()==Job.Kind.PROOF) && mc.player!=null) mc.player.getInventory().setSelectedSlot(initialSlot);
             if(sequence<0) current=null;
-            cooldown=0; visited.clear(); pending.forEach(this::reveal); pending.clear(); fill=null;
+            cooldown=0; visited.clear(); pending.clear(); fill=null;
             if(restock!=null){try{endRestock();}catch(RuntimeException ignored){restock=null;}}
             if(boxStage==2){boxStage=1;boxTicks=0;boxMenu=null;}
         }
@@ -197,7 +181,7 @@ final class Work {
         sequence=-1;acknowledged=digging=collecting=false;
         current=workStart=lastFeet=pickupPos=null;
         ackTicks=hold=cooldown=settle=pickupWait=layerWait=0;
-        lost.clear();visited.clear();pending.clear();later.clear();fill=null;restock=null;restockMenu=null;restockStage=0;
+        lost.clear();visited.clear();pending.clear();later.clear();corner=null;fill=null;restock=null;restockMenu=null;restockStage=0;
         if(boxStage==2){boxStage=1;boxTicks=0;boxMenu=null;}
         verifyLayer=scanned;
         if(!inPortal() && exit==null && job.type()!=Job.Kind.WALK && job.type()!=Job.Kind.WAIT)
@@ -1116,6 +1100,111 @@ final class Work {
         if(walking)mc.player.swing(InteractionHand.MAIN_HAND,mc.player.getMainHandItem().getAttackAnimation(),false);
         return false;
     }
+    // ---- Digging a row on foot --------------------------------------------
+    private boolean onRow;
+    private BlockPos corner,struck;
+    private int rowRest,rowStill;
+    private Vec3 rowFrom;
+    /** Dig the row like a player: hold forward and sprint, look a bit down and
+     *  keep the button pressed on whatever block the crosshair is on. The keys
+     *  do the moving, so speed and position are what the game itself allows.
+     *  False when this spot needs the careful way (gaps, lava, other height). */
+    private boolean walkRow(){
+        if(!stations.fly || rowRest>0 && rowRest-->0)return false;
+        var p=mc.player;var c=Flight.feet(p);
+        if(c.getY()!=standY() || !flight.onFoot() && !Flight.supported(mc) || p.isInWater())return false;
+        BlockPos n=null;
+        for(var q:targets)
+            if(n==null || index(q)<index(n) || index(q)==index(n) && q.getY()>n.getY())n=q;
+        if(n==null || !mc.level.hasChunkAt(n) || !matches(n) || !safeToRemoveExceptFeet(n))return false;
+        int dx=n.getX()-c.getX(),dz=n.getZ()-c.getZ();
+        boolean turn=false;
+        if(dx!=0 && dz!=0){
+            // The next row starts beside the last block: walk up to that first.
+            if(corner==null || corner.getY()!=c.getY())return false;
+            dx=corner.getX()-c.getX();dz=corner.getZ()-c.getZ();turn=true;
+        }
+        if((dx==0)==(dz==0))return false;
+        var dir=dx!=0 ? dx>0?Direction.EAST:Direction.WEST : dz>0?Direction.SOUTH:Direction.NORTH;
+        int length=Math.abs(dx+dz);
+        BlockPos block=null;
+        for(int i=1;i<=Math.min(length,3);i++){
+            var q=c.relative(dir,i);
+            if(!mc.level.hasChunkAt(q))return false;
+            boolean solid=matches(q) || pair && matches(q.above());
+            if(solid ? flight.ground(q) : flight.floorAt(q)){if(solid){block=q;break;}continue;}
+            if(i==1)return false;
+            break;
+        }
+        var v=p.getDeltaMovement();
+        Vec3 off=p.position().subtract(Vec3.atBottomCenterOf(c));
+        boolean alongX=dir.getAxis()==Direction.Axis.X;
+        int sign=dir.getStepX()+dir.getStepZ();
+        double beside=alongX?off.z:off.x, drift=alongX?v.z:v.x;
+        double speed=(alongX?v.x:v.z)*sign, past=(alongX?off.x:off.z)*sign;
+        boolean forward;float yaw;
+        if(Math.abs(beside)>.25){
+            // Not in the middle yet, e.g. just before a turn: finish that first.
+            int to=beside>0?-1:1;
+            yaw=yaw(alongX?0:to,alongX?to:0);
+            forward=Row.push(Math.abs(beside),drift*to);
+            if(!forward)yaw=dir.toYRot();
+        }else{
+            // Which way along the other axis is to the right of the player.
+            int right=alongX?sign:-sign;
+            yaw=dir.toYRot()-(float)(Row.back(beside)*right);
+            forward=(!turn || Row.push(length-past,speed)) && Math.abs(beside+Row.slide(drift))<.3;
+        }
+        float pitch=Row.PITCH;
+        if(pair && block!=null && matches(block.above())){
+            Vec3 d=Vec3.atCenterOf(block.above()).subtract(p.getEyePosition());
+            pitch=(float)-Math.toDegrees(Math.atan2(d.y,Math.max(.3,d.horizontalDistance()-.4)));
+        }
+        float y=Steering.turn(p.getYRot(),yaw,44);
+        p.setYRot(y);p.setXRot(Steering.turn(p.getXRot(),pitch,38));
+        boolean straight=Math.abs(Steering.turn(y,yaw,180)-y)<20;
+        flight.walk(forward && straight);
+        info="Rij graven bij "+n.toShortString();
+        // While turning, the crosshair sweeps over other rows: button up.
+        boolean busy=straight && Math.abs(beside)<=.25 && strike(dir);
+        if(!straight || Math.abs(beside)>.25){stopDigging();struck=null;}
+        // Nothing moves and nothing breaks: let the careful way have a go.
+        if(busy || rowFrom==null || rowFrom.distanceToSqr(p.position())>.0025){rowStill=0;rowFrom=p.position();}
+        else if(++rowStill>40){rowStill=0;rowRest=100;stopDigging();return false;}
+        return true;
+    }
+    private static float yaw(int x,int z){return (float)Math.toDegrees(Math.atan2(-x,z));}
+    /** One tick of the held button, on the block under the crosshair. */
+    private boolean strike(Direction dir){
+        var p=mc.player;
+        var hit=p.pick(p.blockInteractionRange(),1f,false);
+        var q=hit instanceof BlockHitResult h && h.getType()==HitResult.Type.BLOCK ? h.getBlockPos().immutable() : null;
+        var c=Flight.feet(p);
+        // Only this row, not a neighbour the crosshair happens to touch.
+        if(q==null || (dir.getAxis()==Direction.Axis.X ? q.getZ()!=c.getZ() : q.getX()!=c.getX()) || !(q.getY()==layer || pair && q.getY()==layer-1) || q.getX()<survey.x || q.getX()>=survey.x+survey.width
+                || q.getZ()<survey.z || q.getZ()>=survey.z+survey.depth || skipped.contains(q) || !matches(q) || !safeToRemove(q)){
+            stopDigging();struck=null;return false;
+        }
+        var side=((BlockHitResult)hit).getDirection();
+        if(!q.equals(struck) && !supplies.equip(q)){stopDigging();struck=null;return false;}
+        struck=q;
+        var held=p.getMainHandItem();var was=state(q);
+        if(!p.hasCorrectToolForDrops(was)){stopDigging();return false;}
+        if(pending.remove(q)!=null){
+            // The server kept this one: just hit it again.
+            done--;
+            if(returned.merge(q,1,Integer::sum)>=8){skip(q,"server zet het blok steeds terug");return false;}
+        }
+        later.remove(q);targets.add(q);
+        digging=true;
+        if(mc.gameMode.continueDestroyBlock(q,side))p.swing(InteractionHand.MAIN_HAND,held.getAttackAnimation(),false);
+        if(state(q).isAir()){
+            pending.put(q,new Break(was));current=q;struck=null;completedBlock();
+            if(q.getY()==standY())corner=q;
+            return true;
+        }
+        return mc.gameMode.isDestroying();
+    }
     private double flat(BlockPos p){
         return Vec3.atBottomCenterOf(p).subtract(mc.player.position()).horizontalDistance();
     }
@@ -1143,8 +1232,10 @@ final class Work {
             if(clock!=0)activeNanos+=now-clock;
             clock=now;
         }
+        onRow=false;
         boolean finished=workTick();
-        if(!finished)followStrip();
+        if(!onRow)flight.halt();
+        if(!finished && !onRow)followStrip();
         return finished;
     }
     private boolean workTick() {
@@ -1232,7 +1323,6 @@ final class Work {
         // again: at once in front of the player, otherwise after the layer.
         sinceHit++;
         if(mining && !pending.isEmpty()){
-            hide();
             for(var it=pending.entrySet().iterator();it.hasNext();){
                 var e=it.next();var q=e.getKey();var b=e.getValue();
                 if(!mc.level.hasChunkAt(q)){it.remove();continue;}
@@ -1240,7 +1330,6 @@ final class Work {
                 if(verdict==0)continue;
                 it.remove();
                 if(verdict>0){PACE.confirmed();continue;}
-                reveal(q,b);
                 if(!matches(q))continue;
                 if(PACE.refused())log.accept("Server zet blokken terug • iets rustiger");
                 if(q.getY()!=layer && !(pair && q.getY()==layer-1))continue;
@@ -1323,8 +1412,9 @@ final class Work {
         }
         settle=0;
         check(mc.player.mayBuild() && !mc.player.isSpectator(),"Je kunt hier niet bouwen.");
-        check(mc.player.onGround() || mc.player.getAbilities().flying,"Ga op een stabiele plek staan.");
+        check(mc.player.onGround() || mc.player.getAbilities().flying || flight.onFoot(),"Ga op een stabiele plek staan.");
         if(building)selectBlock();
+        if(mining && current==null && walkRow()){onRow=true;return false;}
         if(mining && current==null && !inLine())return false;
         if(current==null) choose();
         if(current==null) return false;

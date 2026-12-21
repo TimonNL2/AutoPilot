@@ -4,6 +4,18 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-21 • 0.7.14 • Rijen graven met gewone toetsen
+
+- Status: KLAAR, nog niet in-game getest.
+- Video van 0.7.13: ongeveer 2 blokken/s, het vizier springt op en neer en de speler schuift soms een blok terug. De server weigerde gehakte blokken echt. In 0.7.12 verdween een blok pas bij de tweede slag. De verklaring bij 0.7.13 (de server meldt een blok later) klopte dus niet.
+- Waarschijnlijke oorzaak, niet bewezen: de mod zette zelf elke tick de snelheid van de speler (0,283 blok per tick zonder te sprinten en zonder toetsen). Timon graaft op dezelfde server zonder problemen met gewone toetsen.
+- Fix: `Work.walkRow` graaft een rij te voet. Vooruit en sprinten worden ingedrukt gehouden, het vizier wijst vast 40 graden omlaag en het blok onder het vizier wordt gehakt met `continueDestroyBlock`, net als bij een ingedrukte muisknop. Minecraft doet zelf de beweging. `Row` bevat de berekeningen, `Flight.walk` en `Flight.halt` bedienen de toetsen.
+- Aan het eind van een rij laat hij de toets op tijd los, draait hij en gaat hij de volgende rij in. Bij gaten, lava of een andere hoogte neemt de oude, voorzichtige manier het over. Die loopt nu op wandeltempo en hakt niet meer ver vooruit.
+- Het verbergen van onbevestigde blokken uit 0.7.13 is weg.
+- Test: `java Build.java`, 368 controles geslaagd, waaronder een nagebootste rij op sprinttempo (5,4 tot 5,7 blokken/s) en op tijd stoppen voor een bocht.
+- Volgende stap: timon laat enkele rijen graven, met een bocht en een stuk soul sand.
+
+
 ## 2026-12-21 • 0.7.13 • Een rij doorgraven zonder stop per blok
 
 - Status: KLAAR, nog niet in-game getest.

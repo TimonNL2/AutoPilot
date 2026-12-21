@@ -25,22 +25,29 @@ public class Tests {
         ok(p.gap()==Pace.SLOW);
         for(int k=0;k<Pace.GOOD*(Pace.SLOW-Pace.FAST);k++)p.confirmed();
         ok(p.gap()==Pace.FAST);
-        ok(Pace.next(0,0) && Pace.next(4,11) && !Pace.next(4.1,0) && !Pace.next(1,12));
+        ok(Pace.next(0,0) && Pace.next(2.2,2) && !Pace.next(2.3,0) && !Pace.next(1,3));
         ok(Pace.verdict(3,true,false)==1 && Pace.verdict(19,false,true)==0 && Pace.verdict(20,false,true)==-1
             && Pace.verdict(39,false,false)==0 && Pace.verdict(40,false,false)==-1);
-        // A line of 40 blocks at sprinting speed (5.6 blocks/s), also when the
-        // server needs 12 ticks to answer. At the slowest gap it still moves on.
-        for(int gap:new int[]{Pace.FAST,Pace.SLOW}){
-            var asked=new java.util.ArrayDeque<Integer>();
-            double at=0;int ticks=0,cell=0,hit=99;
-            for(int next=1;next<=40;ticks++){
-                while(!asked.isEmpty() && ticks-asked.peek()>=12)asked.remove();
-                if(++hit>=gap && Pace.next(next-at,asked.size())){cell=next++;hit=0;asked.add(ticks);}
-                at+=Steering.pace(cell-at,2);
-            }
-            double rate=40*20d/ticks;
-            ok(gap==Pace.FAST ? rate>5.5 && rate<7 : rate>2.2);
+        // On foot: 40 blocks with the keys held. The crosshair breaks a block
+        // about 1.9 ahead at most, so a sprinting player never has to stop.
+        double at=0,speed=0;int ticks=0,face=1;
+        double low=1.62/Math.tan(Math.toRadians(Row.PITCH)),high=.62/Math.tan(Math.toRadians(Row.PITCH));
+        ok(high<.3+1 && low>1.3 && low<4.5);
+        while(at<40){
+            if(face-.5-at<=low)face++;
+            speed+=Row.PUSH;
+            double free=face-.5-at-.3;
+            if(speed>free)speed=Math.max(0,free);
+            at+=speed;speed*=Row.SLIP;ticks++;
         }
+        ok(40*20d/ticks>5.4 && 40*20d/ticks<5.7);
+        // Letting go of the keys in time ends in the middle of the last cell.
+        for(double way=1;way<6;way+=.07){
+            at=speed=0;
+            for(int i=0;i<80;i++){if(Row.push(way-at,speed))speed+=Row.PUSH;at+=speed;speed*=Row.SLIP;}
+            ok(Math.abs(at-way)<.2);
+        }
+        ok(Row.back(0)==0 && Row.back(.2)>5 && Row.back(-.2)<-5);
     }
     static void routes(){
         var r=new Routes();

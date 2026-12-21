@@ -28,5 +28,5 @@ final class Pace {
     }
     /** Take the next block of the line? Only when it is close in front of the
      *  player, and not while many breaks are still unanswered. */
-    static boolean next(double away,int unanswered){return away<=4 && unanswered<12;}
+    static boolean next(double away,int unanswered){return away<=2.2 && unanswered<3;}
 }

@@ -73,6 +73,29 @@ final class Flight implements Walker {
     boolean low(){return !room(mc,-.6);}
     // On the floor last tick, or dropping a small step since then.
     private boolean grounded;
+    // On foot with the ordinary keys, see Row. Vanilla does all the moving.
+    private boolean foot,ownSprint;
+    boolean onFoot(){return foot;}
+    void walk(boolean forward){
+        if(!foot){foot=true;ownSprint=!mc.options.keySprint.isDown();}
+        mc.options.keyUp.setDown(forward);
+        if(ownSprint)sprint(forward);
+    }
+    // With "toggle sprint" on, every press flips the key instead.
+    private void sprint(boolean on){
+        var key=mc.options.keySprint;
+        if(key.isDown()==on)return;
+        key.setDown(on);
+        if(key.isDown()!=on)key.setDown(true);
+    }
+    /** Let go of the keys. */
+    void halt(){
+        if(!foot)return;
+        foot=false;
+        mc.options.keyUp.setDown(false);
+        if(ownSprint)sprint(false);
+        if(held!=null && held==mc.player){var v=held.getDeltaMovement();held.setDeltaMovement(0,v.y,0);}
+    }
     boolean landing(){return landing;}
     boolean needsLanding(){
         return held!=null && held==mc.player && !(originalFly && held.getAbilities().mayfly) && !supported(mc);
@@ -118,6 +141,10 @@ final class Flight implements Walker {
         };
         a.setFlyingSpeed(assignedSpeed);
         boolean jump=mc.options.keyJump.isDown(), down=mc.options.keyShift.isDown();
+        if(foot && automatic && !jump && !down){
+            walking=false;grounded=floor;a.flying=false;motion.reset();
+            return;
+        }
         // From a full block down onto soul sand, a slab or a path is only a
         // small step. Do not hover there: without floor contact digging is
         // five times slower and the next full block cannot be stepped onto.
@@ -163,6 +190,7 @@ final class Flight implements Walker {
     void control(){
         if(held==null || held!=mc.player || landing)throw new IllegalStateException("Vliegen is nu niet beschikbaar.");
         automatic=true;
+        if(foot)return;
         held.getAbilities().flying=!held.onGround();
         held.setDeltaMovement(Vec3.ZERO);
     }
@@ -171,6 +199,7 @@ final class Flight implements Walker {
         automatic=false;
     }
     public void stop(){
+        halt();
         if(held!=null && held==mc.player && automatic) held.setDeltaMovement(Vec3.ZERO);
         walking=false;path.clear();trail.clear();target=null;gate=null;velocity=Vec3.ZERO;previous=null;obstacle=null;
     }
@@ -409,13 +438,16 @@ final class Flight implements Walker {
             && !s.is(Blocks.WITHER_ROSE) && !s.is(Blocks.POWDER_SNOW) && !s.is(Blocks.NETHER_PORTAL) && !s.is(Blocks.END_PORTAL);
     }
     boolean floorAt(BlockPos p){
-        if(!safe(p))return false;
+        return safe(p) && ground(p);
+    }
+    /** Something to stand on below this cell, whatever is in the cell. */
+    boolean ground(BlockPos p){
         BlockPos b=p.below();
         var floor=mc.level.getBlockState(b);
         var shape=floor.getCollisionShape(mc.level,b);
         // Full blocks, but also soul sand, mud and slabs: anything at least half high.
         return !shape.isEmpty() && shape.max(Direction.Axis.Y)>=.5 && floor.getFluidState().isEmpty()
-            && !floor.is(Blocks.CAMPFIRE) && !floor.is(Blocks.SOUL_CAMPFIRE);
+            && !floor.is(Blocks.MAGMA_BLOCK) && !floor.is(Blocks.CAMPFIRE) && !floor.is(Blocks.SOUL_CAMPFIRE);
     }
     boolean stride(BlockPos goal){
         if(!automatic || target!=null || !supported(mc) && !low() || !floorAt(goal))return false;
