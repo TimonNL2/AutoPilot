@@ -4,6 +4,14 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-21 • Herbouw van 0.7.8 op timons pc
+
+- Status: KLAAR. Geen wijzigingen in de code. 0.7.8 is nog niet in-game getest.
+- Op verzoek van timon opnieuw gebouwd vanaf branch `laag-voor-laag` (commit 991f85c). `main` loopt 27 commits achter en bevat 0.7.8 nog niet.
+- Test: `java Build.java` met JDK 25.0.5.1, 185 controles geslaagd. SHA-256 van de JAR is gelijk aan `downloads/0.7.8/SHA256SUMS.txt`. JS-syntaxis niet gecontroleerd, want Node ontbreekt.
+- Volgende stap: 0.7.8 in het spel testen, vooral het vlotte minen.
+
+
 ## 2026-12-20 • 0.7.8 • Minen weer vlot
 
 - Status: KLAAR, nog niet in-game getest.
