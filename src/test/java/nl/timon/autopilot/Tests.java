@@ -19,22 +19,26 @@ public class Tests {
     }
     static void pace(){
         var p=new Pace();
-        ok(!p.careful() && p.refused() && p.careful() && !p.refused());
-        for(int i=1;i<Pace.FIRST;i++)p.confirmed();
-        ok(p.careful());p.confirmed();ok(!p.careful());
-        // Each new refusal keeps it careful for longer, up to a limit.
-        p.refused();for(int i=0;i<Pace.FIRST;i++)p.confirmed();ok(p.careful());
-        for(int k=0;k<9;k++){while(p.careful())p.confirmed();p.refused();}
-        int n=0;while(p.careful()){p.confirmed();n++;}
-        ok(n==Pace.MOST);
-        ok(Pace.next(0,0) && Pace.next(2,2) && !Pace.next(2.5,0) && !Pace.next(1,3));
-        // Walking behind the line at an instant break: steady, about walking pace.
-        double at=0;int ticks=0,cell=0;
-        for(int next=1;next<=40;ticks++){
-            if(Pace.next(next-at,0))cell=next++;
-            at+=Steering.pace(cell-at,2);
+        ok(p.gap()==Pace.FAST && p.refused() && p.gap()==4 && !p.refused());
+        // Slower after each new refusal up to a limit, faster when it goes well.
+        for(int k=0;k<9;k++){p.confirmed();p.refused();}
+        ok(p.gap()==Pace.SLOW);
+        for(int k=0;k<Pace.GOOD*(Pace.SLOW-Pace.FAST);k++)p.confirmed();
+        ok(p.gap()==Pace.FAST);
+        ok(Pace.next(0,0) && Pace.next(3.3,7) && !Pace.next(3.5,0) && !Pace.next(1,8));
+        // A line of 40 blocks at sprinting speed (5.6 blocks/s), also when the
+        // server needs 12 ticks to answer. At the slowest gap it still moves on.
+        for(int gap:new int[]{Pace.FAST,Pace.SLOW}){
+            var asked=new java.util.ArrayDeque<Integer>();
+            double at=0;int ticks=0,cell=0,hit=99;
+            for(int next=1;next<=40;ticks++){
+                while(!asked.isEmpty() && ticks-asked.peek()>=12)asked.remove();
+                if(++hit>=gap && Pace.next(next-at,asked.size())){cell=next++;hit=0;asked.add(ticks);}
+                at+=Steering.pace(cell-at,2);
+            }
+            double rate=40*20d/ticks;
+            ok(gap==Pace.FAST ? rate>5.5 && rate<7 : rate>2.2);
         }
-        ok(ticks>40*3.5 && ticks<40*7);
     }
     static void routes(){
         var r=new Routes();

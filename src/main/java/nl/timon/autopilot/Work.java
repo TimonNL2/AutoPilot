@@ -72,6 +72,11 @@ final class Work {
     private int lastAck=-1;
     // Shared by the pieces of a large area: what this server accepts.
     private static final Pace PACE=new Pace();
+    private int sinceHit;
+    // Blocks the server put back behind the player: done at the end of the
+    // layer, so the bot does not turn around for each one.
+    private final Set<BlockPos> later=new LinkedHashSet<>();
+    private final Map<BlockPos,Integer> returned=new HashMap<>();
     int total, done, itemsPicked;
     private long activeNanos,clock;
     double rate(){return activeNanos<=0 ? 0 : done*1_000_000_000d/activeNanos;}
@@ -169,7 +174,7 @@ final class Work {
         sequence=-1;acknowledged=digging=collecting=false;
         current=workStart=lastFeet=pickupPos=null;
         ackTicks=hold=cooldown=settle=pickupWait=layerWait=0;
-        lost.clear();visited.clear();pending.clear();lastAck=-1;fill=null;restock=null;restockMenu=null;restockStage=0;
+        lost.clear();visited.clear();pending.clear();later.clear();lastAck=-1;fill=null;restock=null;restockMenu=null;restockStage=0;
         if(boxStage==2){boxStage=1;boxTicks=0;boxMenu=null;}
         verifyLayer=scanned;
         if(!inPortal() && exit==null && job.type()!=Job.Kind.WALK && job.type()!=Job.Kind.WAIT)
@@ -456,8 +461,12 @@ final class Work {
         previousBlock=current;
         if(mining && stations.fly && current.getY()==standY()){
             sinceBreak=0;
-            if(steps.size()>=4)steps.removeFirst();
-            steps.addLast(current);
+            // A block that came back is mined again on the way: keep walking
+            // to the front of the line, not back to this cell.
+            if(steps.isEmpty() || index(current)>=index(steps.peekLast())){
+                if(steps.size()>=4)steps.removeFirst();
+                steps.addLast(current);
+            }
         }
         if(mining && done%8==0)survey.refresh(mc.level,layer,skipped);
         current=null;visited.clear();digging=false;hold=0;
@@ -1064,16 +1073,28 @@ final class Work {
         boxStage=0;boxAt=null;
         return coverCount()>0;
     }
-    /** One neat line: break the block in front, walk into its place, then
-     *  take the next one. Without this the bot breaks everything in reach at
-     *  once and runs ahead of what the server has confirmed. */
+    private int index(BlockPos p){return strip.index(p.getX(),p.getZ());}
+    /** A predicted break that shows as solid again. The server's update may
+     *  still be on its way, so wait a few ticks before acting on it. */
+    private boolean unsettled(){
+        for(var q:pending.keySet())if(mc.level.hasChunkAt(q) && matches(q))return true;
+        return false;
+    }
+    /** One neat line at walking speed: break the block in front and keep
+     *  walking, like a player who holds the button. */
     private boolean inLine(){
-        if(!stations.fly || PACE.careful())return true;
+        if(!stations.fly)return true;
+        if(sinceHit<PACE.gap() || unsettled())return false;
         int open=0;
         for(var v:pending.values())if(lastAck<v[0])open++;
         double away=0;
-        if(!steps.isEmpty() && sinceBreak<25 && flat(steps.peekLast())>.3)
-            for(var p:strip.front(targets,BlockPos::getX,BlockPos::getZ,FRONT))away=flat(p);
+        if(!steps.isEmpty() && sinceBreak<25){
+            // Off the floor for a moment, e.g. down onto soul sand: digging
+            // now would be five times slower than a tick later.
+            if(!mc.player.onGround() && flight.low())return false;
+            if(flat(steps.peekLast())>.3)
+                for(var p:strip.front(targets,BlockPos::getX,BlockPos::getZ,FRONT))away=flat(p);
+        }
         return Pace.next(away,open);
     }
     private double flat(BlockPos p){
@@ -1084,7 +1105,9 @@ final class Work {
                 || supplies.busy() || returnPoint!=null || exit!=null || ++sinceBreak>25)return;
         // Step into the cell that was just mined, picking up its drop, while
         // already breaking the next block of the strip right in front.
-        if(!flight.stride(steps.peekLast()))steps.clear();
+        // Stay on course while a block that came back is in the way.
+        if(!flight.stride(steps.peekLast()) && !unsettled()
+                && strip.front(targets,BlockPos::getX,BlockPos::getZ,FRONT).stream().noneMatch(p->index(p)<=index(steps.peekLast())))steps.clear();
     }
     private boolean descend(){
         if(!stations.fly || previousBlock==null || previousBlock.getY()!=standY() ||
@@ -1187,19 +1210,31 @@ final class Work {
         }
         // Mining: a block the client already shows as gone counts right away,
         // the next one starts this tick. The server's answer is checked
-        // later. A block that comes back is mined again at once, while the
-        // bot is still next to it, and from then on it waits for answers.
-        if(mining && !PACE.careful() && sequence>=0 && current!=null && state(current).isAir()){
-            pending.put(current,new int[]{sequence,0,0});sequence=-1;completedBlock();
+        // later. A block that stays back is mined again: at once when it is
+        // in front of the player, otherwise at the end of the layer.
+        sinceHit++;
+        if(mining && sequence>=0 && current!=null && state(current).isAir()){
+            pending.put(current,new int[]{sequence,0,0});sequence=-1;sinceHit=0;completedBlock();
         }
         if(mining && !pending.isEmpty()){
             for(var it=pending.entrySet().iterator();it.hasNext();){
                 var e=it.next();var q=e.getKey();var v=e.getValue();
-                if(mc.level.hasChunkAt(q) && matches(q)){
-                    it.remove();
-                    if(q.getY()==layer || pair && q.getY()==layer-1){targets.add(q);done--;}
-                    if(PACE.refused())log.accept("Server zet blokken terug • wacht nu per blok op bevestiging");
-                }else if(++v[1]>40 || lastAck>=v[0] && ++v[2]>3){it.remove();PACE.confirmed();}
+                v[1]++;if(lastAck>=v[0])v[2]++;
+                boolean back=mc.level.hasChunkAt(q) && matches(q);
+                if(!back){
+                    if(v[2]>=Pace.GRACE || v[1]>40){it.remove();PACE.confirmed();}
+                    continue;
+                }
+                if(v[2]<Pace.GRACE && v[1]<=40)continue;
+                it.remove();
+                if(PACE.refused())log.accept("Server zet blokken terug • iets rustiger");
+                if(q.getY()!=layer && !(pair && q.getY()==layer-1))continue;
+                done--;
+                if(returned.merge(q,1,Integer::sum)>=5){skip(q,"server zet het blok steeds terug");continue;}
+                var feet=Flight.feet(mc.player);
+                boolean behind=stations.fly && feet.getX()>=survey.x && feet.getX()<survey.x+survey.width
+                    && feet.getZ()>=survey.z && feet.getZ()<survey.z+survey.depth && index(q)<index(feet);
+                (behind?later:targets).add(q);
             }
         }
         if(sequence>=0) {
@@ -1216,7 +1251,6 @@ final class Work {
             if(!accepted && ackTicks<(mining?20:8))return false;
             sequence=-1;
             check(accepted,"Server weigerde de wijziging op "+current.toShortString()+".");
-            PACE.confirmed();
             completedBlock();
             // The previous change is confirmed. Select the next visible block
             // this tick instead of sleeping between every two interactions.
@@ -1231,6 +1265,11 @@ final class Work {
         if(mining && current==null) {
             if(!targets.isEmpty() && fillTick())return false;
             if(targets.isEmpty() && !pending.isEmpty()){info="Laatste blokken controleren";return false;}
+            if(targets.isEmpty() && !later.isEmpty()){
+                for(var q:later)if(mc.level.hasChunkAt(q) && matches(q) && !skipped.contains(q))targets.add(q);
+                later.clear();steps.clear();visited.clear();
+                if(!targets.isEmpty()){log.accept("Laag "+layer+" • "+targets.size()+" teruggezette blokken opnieuw");return false;}
+            }
             // Drops are collected by walking behind the front. Fetch what is
             // left only once, when the layer is done, then go down.
             if(targets.isEmpty() && layer>=survey.bottom && !layerSwept){

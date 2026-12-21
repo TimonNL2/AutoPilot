@@ -12,7 +12,7 @@ final class Steering {
         return Math.min(remaining,Math.min(previous+.12,Math.min(limit,Math.sqrt(.26*remaining))));
     }
     static double pace(double distance,int mode){
-        double max=switch(mode){case 1->.185; case 3->.285; default->.255;};
+        double max=switch(mode){case 1->.185; case 3->.285; default->.283;};
         return Math.max(0,Math.min(distance*.52,Math.min(max,.04+.102*distance)));
     }
     static float turn(float yaw,float goal,float max){

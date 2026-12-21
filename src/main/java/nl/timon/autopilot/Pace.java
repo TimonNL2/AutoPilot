@@ -1,21 +1,30 @@
 package nl.timon.autopilot;
 
-/** How far to trust the client's own prediction while mining. Normally the
- *  next block starts right away. When the server puts a block back, wait for
- *  its answer on every block for a while, longer after each new refusal. */
+/** Tempo while mining a line. The bot digs like a player who holds the
+ *  button and keeps walking: it does not wait for the server on every block.
+ *  When the server really puts blocks back, the breaks get a little more time
+ *  in between, and that extra time disappears again when all goes well. */
 final class Pace {
-    static final int FIRST=16, MOST=1024;
-    private int wait,next=FIRST;
-    boolean careful(){return wait>0;}
-    /** A block came back. True when this starts a careful period. */
+    static final int FAST=2, SLOW=8, GOOD=24;
+    /** Ticks a block may still show after the server answered. The answer and
+     *  the block update do not always arrive in the same tick. */
+    static final int GRACE=6;
+    private int gap=FAST,good;
+    private boolean told;
+    int gap(){return gap;}
+    /** A block came back. Several at once count as one. True when it slows down. */
     boolean refused(){
-        if(wait>0)return false;
-        wait=next;next=Math.min(MOST,next*4);
+        good=0;
+        if(told || gap>=SLOW)return false;
+        told=true;gap=Math.min(SLOW,gap+2);
         return true;
     }
-    /** Take the next block of the line? Only when the player has walked up to
-     *  it, and with no more than a few breaks the server has yet to answer. */
-    static boolean next(double away,int unanswered){return away<=2.2 && unanswered<3;}
     /** The server confirmed a block. */
-    void confirmed(){if(wait>0)wait--;}
+    void confirmed(){
+        told=false;
+        if(++good>=GOOD){good=0;gap=Math.max(FAST,gap-1);}
+    }
+    /** Take the next block of the line? Only when it is close in front of the
+     *  player, and not while many breaks are still unanswered. */
+    static boolean next(double away,int unanswered){return away<=3.4 && unanswered<8;}
 }

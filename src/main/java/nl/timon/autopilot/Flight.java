@@ -69,6 +69,10 @@ final class Flight implements Walker {
     private static boolean room(Minecraft c,double delta){
         return c.level.noBlockCollision(c.player,c.player.getBoundingBox().move(0,delta,0).deflate(.0001));
     }
+    /** Less than a step above a floor, e.g. over soul sand next to full blocks. */
+    boolean low(){return !room(mc,-.6);}
+    // On the floor last tick, or dropping a small step since then.
+    private boolean grounded;
     boolean landing(){return landing;}
     boolean needsLanding(){
         return held!=null && held==mc.player && !(originalFly && held.getAbilities().mayfly) && !supported(mc);
@@ -114,6 +118,18 @@ final class Flight implements Walker {
         };
         a.setFlyingSpeed(assignedSpeed);
         boolean jump=mc.options.keyJump.isDown(), down=mc.options.keyShift.isDown();
+        // From a full block down onto soul sand, a slab or a path is only a
+        // small step. Do not hover there: without floor contact digging is
+        // five times slower and the next full block cannot be stepped onto.
+        if(!floor && !jump && !originalFly && (automatic?walking:grounded) && low()){
+            walking=false;grounded=true;
+            a.flying=false;
+            var now=p.getDeltaMovement();
+            p.setDeltaMovement(now.x,-.2,now.z);
+            motion.reset();
+            return;
+        }
+        grounded=floor;
         if(walking && automatic && floor && !jump && !down){
             walking=false;
             a.flying=false;
@@ -402,7 +418,7 @@ final class Flight implements Walker {
             && !floor.is(Blocks.CAMPFIRE) && !floor.is(Blocks.SOUL_CAMPFIRE);
     }
     boolean stride(BlockPos goal){
-        if(!automatic || target!=null || !supported(mc) || !floorAt(goal))return false;
+        if(!automatic || target!=null || !supported(mc) && !low() || !floorAt(goal))return false;
         Vec3 here=mc.player.position();
         Vec3 delta=point(goal).subtract(here);
         double length=delta.horizontalDistance();

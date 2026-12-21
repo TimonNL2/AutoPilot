@@ -4,6 +4,17 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-21 • 0.7.12 • Graven op sprinttempo, soul sand
+
+- Status: KLAAR, nog niet in-game getest.
+- Video van timon met 0.7.11, eerst de bot en daarna timon zelf. Gemeten: timon haalt ongeveer 5,6 blokken/s (sprinten met de knop ingedrukt), en dat is het gewenste minimum. De bot haalde kort ongeveer 5 blokken/s en zakte daarna terug naar ongeveer 1,4.
+- Oorzaak van het terugzakken: de voorzichtige stand uit 0.7.10, die na een teruggezet blok steeds langer per blok op de server wachtte. Die telde ook een blok mee dat maar één tick terug leek, terwijl bevestiging en blokupdate niet altijd in dezelfde tick aankomen. Of dat in de video zo gebeurde, is niet te zien.
+- Fix: `Pace` wacht nooit meer per blok. Een blok telt pas als teruggezet als het 6 ticks na de bevestiging nog staat. Daarna komt er alleen wat tijd tussen de breuken bij (2 tot 8 ticks), en die verdwijnt weer. Teruggezette blokken achter de speler komen aan het eind van de laag, zodat hij niet omkeert. Looptempo bij graven 0,283 blok per tick.
+- Soul sand: van een vol blok naar soul sand is een stapje van 0,125 omlaag. `Flight.update` zette dan vliegen aan, waardoor de speler bleef zweven, langzamer groef en niet op het volgende volle blok kon stappen. Nu zakt hij gewoon door naar de vloer, ook als timon zelf loopt met vliegen aan. Dit volgt uit de code, niet uit een proef in het spel.
+- Test: `java Build.java`, 294 controles geslaagd, waaronder een nagebootste rij van 40 blokken met 12 ticks serververtraging (meer dan 5,5 blokken/s).
+- Volgende stap: timon laat een laag met soul sand graven. Zijn vraag over een echte AI-bot is beantwoord in de projectthread. Daar is nog geen keuze over gemaakt.
+
+
 ## 2026-12-21 • 0.7.11 • Weer één net lijntje graven
 
 - Status: KLAAR, nog niet in-game getest.
