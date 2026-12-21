@@ -4,6 +4,14 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-21 • Project opgezet op timons laptop
+
+- Status: KLAAR. Geen wijzigingen in de code. 0.7.8 is nog niet in-game getest.
+- Broncode van branch `laag-voor-laag` (commit 711ba68) gebouwd op de laptop. Git voor Windows 2.56.1.2 is geïnstalleerd en de map is gekoppeld aan deze branch.
+- Test: `java Build.java` met de JDK 25.0.1 van Prism Launcher, 185 controles geslaagd. SHA-256 van de JAR is gelijk aan `downloads/0.7.8/SHA256SUMS.txt`. JS-syntaxis niet gecontroleerd.
+- Volgende stap: 0.7.8 in het spel testen, vooral het vlotte minen en het volgen van opgenomen routes.
+
+
 ## 2026-12-21 • Herbouw van 0.7.8 op timons pc
 
 - Status: KLAAR. Geen wijzigingen in de code. 0.7.8 is nog niet in-game getest.
