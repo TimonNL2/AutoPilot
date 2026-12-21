@@ -67,7 +67,11 @@ final class Work {
     private int stationary, travelTicks, hold, ackTicks, cooldown, sequence=-1, settle, initialSlot;
     private boolean scanned, digging, acknowledged,verifyLayer;
     private BlockPos current,unconfirmed,returnPoint,previousBlock;
-    private final Map<BlockPos,Integer> pending=new HashMap<>();
+    // Predicted breaks: {interaction number, age, ticks since its answer}.
+    private final Map<BlockPos,int[]> pending=new HashMap<>();
+    private int lastAck=-1;
+    // Shared by the pieces of a large area: what this server accepts.
+    private static final Pace PACE=new Pace();
     int total, done, itemsPicked;
     private long activeNanos,clock;
     double rate(){return activeNanos<=0 ? 0 : done*1_000_000_000d/activeNanos;}
@@ -120,7 +124,7 @@ final class Work {
         if(!ok) throw new IllegalStateException(error);
     }
     boolean ownsBreak() { return digging; }
-    void ack(int seq) { if(depot!=null)depot.ack(seq);if (sequence>=0 && seq>=sequence) acknowledged=true; }
+    void ack(int seq) { if(depot!=null)depot.ack(seq);lastAck=Math.max(lastAck,seq);if (sequence>=0 && seq>=sequence) acknowledged=true; }
     private int counter() {
         return ((PredictionMixin)mc.level).autopilot$predictions().currentSequence();
     }
@@ -165,7 +169,7 @@ final class Work {
         sequence=-1;acknowledged=digging=collecting=false;
         current=workStart=lastFeet=pickupPos=null;
         ackTicks=hold=cooldown=settle=pickupWait=layerWait=0;
-        lost.clear();visited.clear();pending.clear();fill=null;restock=null;restockMenu=null;restockStage=0;
+        lost.clear();visited.clear();pending.clear();lastAck=-1;fill=null;restock=null;restockMenu=null;restockStage=0;
         if(boxStage==2){boxStage=1;boxTicks=0;boxMenu=null;}
         verifyLayer=scanned;
         if(!inPortal() && exit==null && job.type()!=Job.Kind.WALK && job.type()!=Job.Kind.WAIT)
@@ -412,6 +416,8 @@ final class Work {
             var front=strip.front(targets,BlockPos::getX,BlockPos::getZ,FRONT);
             for(var p:front) {
                 if(!mc.level.hasChunkAt(p)) continue;
+                // The server finished this one after all.
+                if(state(p).isAir()){targets.remove(p);done++;return;}
                 if(!matches(p)){skip(p,"al veranderd");return;}
                 if(!safeToRemoveExceptFeet(p)){
                     // Water or lava next to the block: cover it with a block
@@ -549,7 +555,7 @@ final class Work {
         }
         if(current!=null && sequence<0 && (reason.contains("zicht") || reason.contains("weigert") || reason.contains("positie")
            || reason.contains("veranderd") || reason.contains("bereik") || reason.contains("breekt niet") || reason.contains("weigerde"))) {
-            if(tries.merge(current,1,Integer::sum)>=2) skip(current,reason);
+            if(tries.merge(current,1,Integer::sum)>=(reason.contains("weigerde")?5:2)) skip(current,reason);
             current=null;cooldown=3;return true;
         }
         if(workStart!=null && !supplies.busy() && !inPortal() && exit==null && targets.contains(workStart)) {
@@ -1172,17 +1178,19 @@ final class Work {
         }
         // Mining: a block the client already shows as gone counts right away,
         // the next one starts this tick. The server's answer is checked
-        // later; a block that comes back is mined again.
-        if(mining && sequence>=0 && current!=null && state(current).isAir()){
-            pending.put(current,0);sequence=-1;completedBlock();
+        // later. A block that comes back is mined again at once, while the
+        // bot is still next to it, and from then on it waits for answers.
+        if(mining && !PACE.careful() && sequence>=0 && current!=null && state(current).isAir()){
+            pending.put(current,new int[]{sequence,0,0});sequence=-1;completedBlock();
         }
         if(mining && !pending.isEmpty()){
             for(var it=pending.entrySet().iterator();it.hasNext();){
-                var e=it.next();
-                if(e.setValue(e.getValue()+1)<40)continue;
-                it.remove();
-                var q=e.getKey();
-                if(mc.level.hasChunkAt(q) && matches(q) && (q.getY()==layer || pair && q.getY()==layer-1)){targets.add(q);done--;}
+                var e=it.next();var q=e.getKey();var v=e.getValue();
+                if(mc.level.hasChunkAt(q) && matches(q)){
+                    it.remove();
+                    if(q.getY()==layer || pair && q.getY()==layer-1){targets.add(q);done--;}
+                    if(PACE.refused())log.accept("Server zet blokken terug • wacht nu per blok op bevestiging");
+                }else if(++v[1]>40 || lastAck>=v[0] && ++v[2]>3){it.remove();PACE.confirmed();}
             }
         }
         if(sequence>=0) {
@@ -1196,9 +1204,10 @@ final class Work {
             // Under latency the update and the cumulative ack can be one
             // or two ticks apart. Keep ownership until the state settles.
             boolean accepted=mining ? state(current).isAir() : matches(current);
-            if(!accepted && ackTicks<8)return false;
+            if(!accepted && ackTicks<(mining?20:8))return false;
             sequence=-1;
             check(accepted,"Server weigerde de wijziging op "+current.toShortString()+".");
+            PACE.confirmed();
             completedBlock();
             // The previous change is confirmed. Select the next visible block
             // this tick instead of sleeping between every two interactions.
@@ -1212,6 +1221,7 @@ final class Work {
         }
         if(mining && current==null) {
             if(!targets.isEmpty() && fillTick())return false;
+            if(targets.isEmpty() && !pending.isEmpty()){info="Laatste blokken controleren";return false;}
             // Drops are collected by walking behind the front. Fetch what is
             // left only once, when the layer is done, then go down.
             if(targets.isEmpty() && layer>=survey.bottom && !layerSwept){

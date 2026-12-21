@@ -17,6 +17,17 @@ public class Tests {
         try {Job.parse(o,-64,319);throw new AssertionError("Onverwacht geaccepteerd: "+o);}
         catch(IllegalArgumentException expected){checks++;}
     }
+    static void pace(){
+        var p=new Pace();
+        ok(!p.careful() && p.refused() && p.careful() && !p.refused());
+        for(int i=1;i<Pace.FIRST;i++)p.confirmed();
+        ok(p.careful());p.confirmed();ok(!p.careful());
+        // Each new refusal keeps it careful for longer, up to a limit.
+        p.refused();for(int i=0;i<Pace.FIRST;i++)p.confirmed();ok(p.careful());
+        for(int k=0;k<9;k++){while(p.careful())p.confirmed();p.refused();}
+        int n=0;while(p.careful()){p.confirmed();n++;}
+        ok(n==Pace.MOST);
+    }
     static void routes(){
         var r=new Routes();
         // An L-shaped trip flown by hand, then a second trip 2 blocks beside it.
@@ -288,6 +299,6 @@ public class Tests {
         }
     }
     public static void main(String[] args) throws Exception {
-        jobs();plans();meals();routes();flight();cruiseAndRejoin();miningRoute();access();http();System.out.println(checks+" controles geslaagd.");
+        jobs();plans();pace();meals();routes();flight();cruiseAndRejoin();miningRoute();access();http();System.out.println(checks+" controles geslaagd.");
     }
 }

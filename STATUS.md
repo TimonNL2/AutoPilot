@@ -4,6 +4,17 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-21 • 0.7.10 • Teruggezette blokken meteen opnieuw graven
+
+- Status: KLAAR, nog niet in-game getest.
+- Melding van timon, met video van 0.7.8: het minen werkt niet goed. In de video komen gegraven blokken terug en pendelt de speler heen en weer. Conclusie uit video en code: de server zet een deel van de voorspelde breuken terug. `Work` merkte dat pas na 40 ticks, waarna de graafvolgorde de speler terugtrok.
+- Waarom de server blokken terugzet is niet vastgesteld. Mogelijk vertraging, mogelijk een controle op de server.
+- Fix: een teruggekomen blok wordt meteen weer een doel. `Pace` laat `Work` daarna 16 bevestigde blokken lang per blok op de server wachten, en bij elke nieuwe weigering vier keer zo lang (hoogstens 1024). Een laag is pas klaar als `pending` leeg is. Een geweigerd blok wordt pas na vijf pogingen overgeslagen.
+- Het logboek meldt "Server zet blokken terug" als de voorzichtige stand ingaat.
+- Test: `java Build.java`, 295 controles geslaagd. JS is niet gewijzigd, alleen het versienummer in de webpagina.
+- Volgende stap: in-game een laag graven, en een reis langs een opgenomen route testen (0.7.9).
+
+
 ## 2026-12-21 • 0.7.9 • Opgenomen route echt volgen, sneller graven
 
 - Status: KLAAR, nog niet in-game getest.
