@@ -67,9 +67,14 @@ final class Work {
     private int stationary, travelTicks, hold, ackTicks, cooldown, sequence=-1, settle, initialSlot;
     private boolean scanned, digging, acknowledged,verifyLayer;
     private BlockPos current,unconfirmed,returnPoint,previousBlock;
-    // Predicted breaks: {interaction number, age, ticks since its answer}.
-    private final Map<BlockPos,int[]> pending=new HashMap<>();
-    private int lastAck=-1;
+    /** A break the server has not confirmed yet. Some servers answer the
+     *  interaction right away and send the block itself several ticks later.
+     *  Vanilla shows the block again in between, for a third of a second. */
+    private static final class Break {
+        final BlockState was;int age;boolean gone,solid,hidden;
+        Break(BlockState was){this.was=was;}
+    }
+    private final Map<BlockPos,Break> pending=new HashMap<>();
     // Shared by the pieces of a large area: what this server accepts.
     private static final Pace PACE=new Pace();
     private int sinceHit;
@@ -129,7 +134,25 @@ final class Work {
         if(!ok) throw new IllegalStateException(error);
     }
     boolean ownsBreak() { return digging; }
-    void ack(int seq) { if(depot!=null)depot.ack(seq);lastAck=Math.max(lastAck,seq);if (sequence>=0 && seq>=sequence) acknowledged=true; }
+    void ack(int seq) { if(depot!=null)depot.ack(seq);if (sequence>=0 && seq>=sequence) acknowledged=true;hide(); }
+    void verified(BlockPos p,BlockState s){
+        var b=pending.get(p);
+        if(b!=null){b.gone=s.isAir() || !s.equals(b.was);b.solid=!b.gone;}
+    }
+    /** Keep a broken block out of sight and out of the way until the server
+     *  has spoken, so the line goes on without a stop at every block. */
+    private void hide(){
+        for(var e:pending.entrySet()){
+            var b=e.getValue();
+            if(b.gone || !mc.level.hasChunkAt(e.getKey()) || !state(e.getKey()).equals(b.was))continue;
+            b.hidden=true;
+            mc.level.setBlock(e.getKey(),Blocks.AIR.defaultBlockState(),18);
+        }
+    }
+    /** Show what the server last told us again. */
+    private void reveal(BlockPos p,Break b){
+        if(b.hidden && !b.gone && mc.level!=null && mc.level.hasChunkAt(p) && state(p).isAir())mc.level.setBlock(p,b.was,18);
+    }
     private int counter() {
         return ((PredictionMixin)mc.level).autopilot$predictions().currentSequence();
     }
@@ -157,7 +180,7 @@ final class Work {
             flight.dig(null);
             if((building || mining || storage || job.type()==Job.Kind.PROOF) && mc.player!=null) mc.player.getInventory().setSelectedSlot(initialSlot);
             if(sequence<0) current=null;
-            cooldown=0; visited.clear(); pending.clear(); fill=null;
+            cooldown=0; visited.clear(); pending.forEach(this::reveal); pending.clear(); fill=null;
             if(restock!=null){try{endRestock();}catch(RuntimeException ignored){restock=null;}}
             if(boxStage==2){boxStage=1;boxTicks=0;boxMenu=null;}
         }
@@ -174,7 +197,7 @@ final class Work {
         sequence=-1;acknowledged=digging=collecting=false;
         current=workStart=lastFeet=pickupPos=null;
         ackTicks=hold=cooldown=settle=pickupWait=layerWait=0;
-        lost.clear();visited.clear();pending.clear();later.clear();lastAck=-1;fill=null;restock=null;restockMenu=null;restockStage=0;
+        lost.clear();visited.clear();pending.clear();later.clear();fill=null;restock=null;restockMenu=null;restockStage=0;
         if(boxStage==2){boxStage=1;boxTicks=0;boxMenu=null;}
         verifyLayer=scanned;
         if(!inPortal() && exit==null && job.type()!=Job.Kind.WALK && job.type()!=Job.Kind.WAIT)
@@ -592,7 +615,7 @@ final class Work {
         if(++hold<2 && !mining)return;
         check(hold<=240,"Blok breekt niet. Controleer je tool of bouwrechten.");
         check(player.isWithinBlockInteractionRange(hit.getBlockPos(),0),"Doel buiten bereik.");
-        int before=counter();
+        int before=counter();var was=state(current);
         if(mining) {
             check(player.hasCorrectToolForDrops(state(current)), "Pak het juiste gereedschap en hervat.");
             check(!held.isDamageableItem() || held.getMaxDamage()-held.getDamageValue()>Math.max(3,held.getMaxDamage()/10),
@@ -609,6 +632,10 @@ final class Work {
             var result=mc.gameMode.useItemOn(player,InteractionHand.MAIN_HAND,hit);
             check(result.consumesAction(),"Plaatsing geweigerd. Controleer positie en steunvlak.");
             player.swing(InteractionHand.MAIN_HAND,anim,false);
+        }
+        // A line of blocks goes on at once; Break keeps track of the server.
+        if(mining && counter()!=before && state(current).isAir()){
+            pending.put(current,new Break(was));sinceHit=0;completedBlock();return;
         }
         // Never count a locally predicted block as complete. Wait for vanilla's
         // acknowledgement of the interaction, and check the reconciled state.
@@ -1074,28 +1101,20 @@ final class Work {
         return coverCount()>0;
     }
     private int index(BlockPos p){return strip.index(p.getX(),p.getZ());}
-    /** A predicted break that shows as solid again. The server's update may
-     *  still be on its way, so wait a few ticks before acting on it. */
-    private boolean unsettled(){
-        for(var q:pending.keySet())if(mc.level.hasChunkAt(q) && matches(q))return true;
-        return false;
-    }
-    /** One neat line at walking speed: break the block in front and keep
-     *  walking, like a player who holds the button. */
+    /** One line at sprinting speed, like a player who holds the button: walk
+     *  on without stopping and break each block as soon as it is in reach. */
     private boolean inLine(){
         if(!stations.fly)return true;
-        if(sinceHit<PACE.gap() || unsettled())return false;
-        int open=0;
-        for(var v:pending.values())if(lastAck<v[0])open++;
+        boolean walking=!steps.isEmpty() && sinceBreak<25;
         double away=0;
-        if(!steps.isEmpty() && sinceBreak<25){
-            // Off the floor for a moment, e.g. down onto soul sand: digging
-            // now would be five times slower than a tick later.
-            if(!mc.player.onGround() && flight.low())return false;
-            if(flat(steps.peekLast())>.3)
-                for(var p:strip.front(targets,BlockPos::getX,BlockPos::getZ,FRONT))away=flat(p);
-        }
-        return Pace.next(away,open);
+        if(walking && flat(steps.peekLast())>.3)
+            for(var p:strip.front(targets,BlockPos::getX,BlockPos::getZ,FRONT))away=flat(p);
+        // Off the floor for a moment, e.g. down onto soul sand: digging now
+        // would be five times slower than a tick later.
+        boolean drop=walking && !mc.player.onGround() && flight.low();
+        if(!drop && sinceHit>=PACE.gap() && Pace.next(away,pending.size()))return true;
+        if(walking)mc.player.swing(InteractionHand.MAIN_HAND,mc.player.getMainHandItem().getAttackAnimation(),false);
+        return false;
     }
     private double flat(BlockPos p){
         return Vec3.atBottomCenterOf(p).subtract(mc.player.position()).horizontalDistance();
@@ -1106,7 +1125,7 @@ final class Work {
         // Step into the cell that was just mined, picking up its drop, while
         // already breaking the next block of the strip right in front.
         // Stay on course while a block that came back is in the way.
-        if(!flight.stride(steps.peekLast()) && !unsettled()
+        if(!flight.stride(steps.peekLast())
                 && strip.front(targets,BlockPos::getX,BlockPos::getZ,FRONT).stream().noneMatch(p->index(p)<=index(steps.peekLast())))steps.clear();
     }
     private boolean descend(){
@@ -1208,25 +1227,21 @@ final class Work {
             }
             scan();
         }
-        // Mining: a block the client already shows as gone counts right away,
-        // the next one starts this tick. The server's answer is checked
-        // later. A block that stays back is mined again: at once when it is
-        // in front of the player, otherwise at the end of the layer.
+        // Mining: a broken block counts right away and the line goes on. The
+        // server's word is checked later. A block that really stays is mined
+        // again: at once in front of the player, otherwise after the layer.
         sinceHit++;
-        if(mining && sequence>=0 && current!=null && state(current).isAir()){
-            pending.put(current,new int[]{sequence,0,0});sequence=-1;sinceHit=0;completedBlock();
-        }
         if(mining && !pending.isEmpty()){
+            hide();
             for(var it=pending.entrySet().iterator();it.hasNext();){
-                var e=it.next();var q=e.getKey();var v=e.getValue();
-                v[1]++;if(lastAck>=v[0])v[2]++;
-                boolean back=mc.level.hasChunkAt(q) && matches(q);
-                if(!back){
-                    if(v[2]>=Pace.GRACE || v[1]>40){it.remove();PACE.confirmed();}
-                    continue;
-                }
-                if(v[2]<Pace.GRACE && v[1]<=40)continue;
+                var e=it.next();var q=e.getKey();var b=e.getValue();
+                if(!mc.level.hasChunkAt(q)){it.remove();continue;}
+                int verdict=Pace.verdict(++b.age,b.gone,b.solid);
+                if(verdict==0)continue;
                 it.remove();
+                if(verdict>0){PACE.confirmed();continue;}
+                reveal(q,b);
+                if(!matches(q))continue;
                 if(PACE.refused())log.accept("Server zet blokken terug • iets rustiger");
                 if(q.getY()!=layer && !(pair && q.getY()==layer-1))continue;
                 done--;

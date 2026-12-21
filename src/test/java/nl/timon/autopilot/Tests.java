@@ -25,7 +25,9 @@ public class Tests {
         ok(p.gap()==Pace.SLOW);
         for(int k=0;k<Pace.GOOD*(Pace.SLOW-Pace.FAST);k++)p.confirmed();
         ok(p.gap()==Pace.FAST);
-        ok(Pace.next(0,0) && Pace.next(3.3,7) && !Pace.next(3.5,0) && !Pace.next(1,8));
+        ok(Pace.next(0,0) && Pace.next(4,11) && !Pace.next(4.1,0) && !Pace.next(1,12));
+        ok(Pace.verdict(3,true,false)==1 && Pace.verdict(19,false,true)==0 && Pace.verdict(20,false,true)==-1
+            && Pace.verdict(39,false,false)==0 && Pace.verdict(40,false,false)==-1);
         // A line of 40 blocks at sprinting speed (5.6 blocks/s), also when the
         // server needs 12 ticks to answer. At the slowest gap it still moves on.
         for(int gap:new int[]{Pace.FAST,Pace.SLOW}){

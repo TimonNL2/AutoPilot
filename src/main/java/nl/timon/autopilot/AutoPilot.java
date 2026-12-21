@@ -127,6 +127,10 @@ public final class AutoPilot implements ClientModInitializer {
     public static void acknowledge(ClientLevel level,int seq) {
         if(world==level && active!=null) active.ack(seq);
     }
+    /** What the server itself says about a block, apart from predictions. */
+    public static void verified(ClientLevel level,BlockPos pos,net.minecraft.world.level.block.state.BlockState state) {
+        if(world==level && active!=null) active.verified(pos,state);
+    }
     private void log(String s,String kind) {
         LOG.info("{}",s);
         if(lines.size()>=80) lines.removeLast();

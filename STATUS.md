@@ -4,6 +4,17 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-21 • 0.7.13 • Een rij doorgraven zonder stop per blok
+
+- Status: KLAAR, nog niet in-game getest.
+- Verzoek van timon: de rechte lijn vooraf kennen en graven alsof de knop ingedrukt blijft, zonder bij elk blok te stoppen. Het idee van een AI-bot vervalt op zijn verzoek.
+- Video van 0.7.12: ongeveer 1,3 blokken/s. Een gehakt blok verdwijnt, staat daarna ongeveer 0,3 seconde weer in beeld en verdwijnt dan echt. Waarschijnlijk bevestigt de server de handeling eerst en stuurt hij het blok zelf pas later. 0.7.12 wachtte zolang een blok weer zichtbaar was, dus bij elk blok.
+- Fix: `Work.Break` houdt per gehakt blok bij wat de server zelf over dat blok meldt (`AckMixin`, `setServerVerifiedBlockState`). Tot die melding blijft het blok aan de clientkant weg en gaan lopen en hakken door. Meldt de server dat het blok er nog staat, dan telt het na 20 ticks als teruggezet; zonder melding na 40 ticks. Bij pauze of stop komt een onbevestigd blok weer in beeld.
+- De volgorde van de rij lag al vast in `Strip`. Hij hakt nu tot 4 blokken vooruit en de arm blijft zwaaien.
+- Test: `java Build.java`, 295 controles geslaagd. De nieuwe mixin is tegen de methode in de 26.3-client gelegd, maar niet in een draaiend spel geladen.
+- Volgende stap: timon laat een rij graven. Let op terugspringen van de speler; dan loopt hij te ver voor op de server.
+
+
 ## 2026-12-21 • 0.7.12 • Graven op sprinttempo, soul sand
 
 - Status: KLAAR, nog niet in-game getest.

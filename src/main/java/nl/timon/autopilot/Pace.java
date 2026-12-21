@@ -6,9 +6,11 @@ package nl.timon.autopilot;
  *  in between, and that extra time disappears again when all goes well. */
 final class Pace {
     static final int FAST=2, SLOW=8, GOOD=24;
-    /** Ticks a block may still show after the server answered. The answer and
-     *  the block update do not always arrive in the same tick. */
-    static final int GRACE=6;
+    /** Is a break final? 1: the server says the block is gone. -1: it is still
+     *  there after waiting long enough. 0: keep waiting, and keep walking. */
+    static int verdict(int age,boolean gone,boolean solid){
+        return gone ? 1 : age>=(solid?20:40) ? -1 : 0;
+    }
     private int gap=FAST,good;
     private boolean told;
     int gap(){return gap;}
@@ -26,5 +28,5 @@ final class Pace {
     }
     /** Take the next block of the line? Only when it is close in front of the
      *  player, and not while many breaks are still unanswered. */
-    static boolean next(double away,int unanswered){return away<=3.4 && unanswered<8;}
+    static boolean next(double away,int unanswered){return away<=4 && unanswered<12;}
 }
