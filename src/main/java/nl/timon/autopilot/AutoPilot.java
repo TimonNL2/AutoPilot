@@ -45,6 +45,10 @@ public final class AutoPilot implements ClientModInitializer {
     private Object connection;
     private net.minecraft.client.multiplayer.ServerData lastServer;
     private final Rejoin rejoin=new Rejoin();
+    private final Meal meal=new Meal(x->log(x,"info"));
+    private final Routes routes=new Routes();
+    private int sentRoutes=-1;private long routesAt;
+    private boolean recording;
     private int retry,loading;
     private boolean transitioning(){return active!=null && active.inPortal() || loading>0;}
     private boolean blocked(Minecraft c) {
@@ -53,12 +57,16 @@ public final class AutoPilot implements ClientModInitializer {
     }
     private KeyMapping open,mark,stop,flyKey;
     private boolean running;
-    private int tick, nextId, completed;
+    private int tick, nextId, completed, strayScreens;
     private java.nio.file.Path profile;
     private String session="", note="Open een wereld om te beginnen.";
     private final Deque<Entry> queue=new ArrayDeque<>();
     private final Deque<Line> lines=new ArrayDeque<>();
     private Job.Pos a,b;
+    private Proof proofScan;
+    private String proofBlock="";
+    private List<Proof.Sphere> spheres=List.of();
+    private int sphereId;
     private Entry lastMine;
     private void checkStations(Minecraft c){
         if(stations.chests.isEmpty() || running || owner==null || world==null)return;
@@ -70,6 +78,7 @@ public final class AutoPilot implements ClientModInitializer {
     }
     private int markId;
     private final Map<String,Job.Pos> locations=new LinkedHashMap<>();
+    private static final int QUEUE=Job.MAX_PIECES+32;
     private record Entry(int id,String title,Job job,String dim) {}
     private record Line(String time,String text,String kind) {}
     private static final DateTimeFormatter CLOCK=DateTimeFormatter.ofPattern("HH:mm:ss");
@@ -88,7 +97,7 @@ public final class AutoPilot implements ClientModInitializer {
             });
         });
         ClientLifecycleEvents.CLIENT_STARTED.register(c -> {
-            flight=new Flight(c,atlas);
+            flight=new Flight(c,atlas);flight.routes(routes);
             if(FabricLoader.getInstance().isModLoaded("baritone-meteor")) {
                 try { walker=new BaritoneWalker(); walker.busy(); }
                 catch(LinkageError|RuntimeException e) { walker=null; LOG.warn("Baritone niet beschikbaar",e); }
@@ -118,6 +127,10 @@ public final class AutoPilot implements ClientModInitializer {
     public static void acknowledge(ClientLevel level,int seq) {
         if(world==level && active!=null) active.ack(seq);
     }
+    /** What the server itself says about a block, apart from predictions. */
+    public static void verified(ClientLevel level,BlockPos pos,net.minecraft.world.level.block.state.BlockState state) {
+        if(world==level && active!=null) active.verified(pos,state);
+    }
     private void log(String s,String kind) {
         LOG.info("{}",s);
         if(lines.size()>=80) lines.removeLast();
@@ -131,6 +144,7 @@ public final class AutoPilot implements ClientModInitializer {
         return c.hitResult instanceof BlockHitResult hit && hit.getType()==HitResult.Type.BLOCK ? hit.getBlockPos():null;
     }
     private void release() {
+        try { meal.stop(Minecraft.getInstance()); } catch(RuntimeException|LinkageError ignored) {}
         try { if(active!=null) active.suspend(); }
         catch(RuntimeException|LinkageError ex) { LOG.warn("Taak afbreken",ex); }
     }
@@ -190,7 +204,7 @@ public final class AutoPilot implements ClientModInitializer {
         if(preserve){note=rejoin.message();return;}
         if(!same && !returning){
             rejoin.reset();
-            profile=Profile.file(c);stations=Profile.read(profile);lastMine=null;completed=0;lines.clear();
+            profile=Profile.file(c);stations=Profile.read(profile);routes.open(profile);lastMine=null;completed=0;lines.clear();
         }
         if(arrival)loading=40;
         note=!online?"Geen wereld geopend.":arrival?"Dimensie geladen.":"Klaar voor opdrachten.";
@@ -246,6 +260,11 @@ public final class AutoPilot implements ClientModInitializer {
             measuredTicks=0;speedFrom=owner.position();
         }
         atlas.record(world,owner.blockPosition());
+        // Record a route only while the player asked for it.
+        if(recording && !running && !owner.isPassenger() && !owner.isSpectator() && owner.isAlive()){
+            var f=Flight.feet(owner);routes.record(Stations.dim(c),f.getX(),f.getY(),f.getZ());
+        } else routes.pause();
+        if(tick%1200==0)routes.save();
         if(tick%20==0)checkStations(c);
         while(mark.consumeClick()) {
             BlockPos p=crosshair(c);
@@ -268,12 +287,19 @@ public final class AutoPilot implements ClientModInitializer {
             catch(IllegalArgumentException|IllegalStateException bad) { r.result().complete(bad.getMessage()); }
             catch(RuntimeException|LinkageError bad) { LOG.warn("Browserverzoek mislukt",bad);r.result().complete("Verzoek mislukt."); }
         }
+        if(running && owner!=null && c.gui.screen() instanceof net.minecraft.client.gui.screens.inventory.AbstractContainerScreen<?>
+                && !(active!=null && active.ownsScreen())) {
+            // A chest, shulker or the inventory opened by accident during a
+            // task: close it and carry on instead of pausing.
+            owner.closeContainer();
+            if(++strayScreens<=5 || strayScreens%50==0) log("Onbedoeld menu gesloten. Taak gaat verder.","info");
+        }
         if(running) {
             if(owner.getHealth()<=6 || owner.isInLava() || owner.isUnderWater())
                 reset("Noodstop wegens direct levensgevaar.");
-            else if(blocked(c) || owner.isPassenger() || owner.isUsingItem())
+            else if(blocked(c) || owner.isPassenger() || owner.isUsingItem() && !meal.busy())
                 pause("Sluit het menu en ga vrij staan. Hervat daarna.");
-            else if(c.options.keyAttack.isDown() || c.options.keyUse.isDown())
+            else if(c.options.keyAttack.isDown() || c.options.keyUse.isDown() && !meal.busy())
                 pause("Handmatige invoer. Taak gepauzeerd.");
         }
         boolean landing=flight.landing();
@@ -285,11 +311,70 @@ public final class AutoPilot implements ClientModInitializer {
         if(!o.has("session") || !session.equals(o.get("session").getAsString()))
             throw new IllegalArgumentException("Wereld gewijzigd. Controleer je nieuwe positie.");
         switch(o.get("action").getAsString()) {
+            case "blacklist" -> {
+                String block=o.has("block")?o.get("block").getAsString().replace("minecraft:",""):"";
+                if(!blocks().contains(block)) throw new IllegalArgumentException("Onbekend blok.");
+                boolean on=!o.has("on") || o.get("on").getAsBoolean();
+                if(on){if(!stations.blacklist.contains(block)){
+                    if(stations.blacklist.size()>=2048)throw new IllegalArgumentException("Blacklist is vol.");
+                    stations.blacklist.add(block);java.util.Collections.sort(stations.blacklist);}}
+                else stations.blacklist.remove(block);
+                Profile.save(profile,stations);
+                log((on?"Blacklist + ":"Blacklist − ")+block,"info");
+            }
+            case "routeRecord" -> {
+                recording=o.has("on") && o.get("on").getAsBoolean();
+                if(recording && running)throw new IllegalArgumentException("Pauzeer eerst de taak. Opnemen werkt als jij zelf vliegt.");
+                routes.pause();routes.save();routesAt=0;
+                log(recording?"Route opnemen gestart. Vlieg de route zelf.":"Route opgenomen • "+routes.points()+" punten in totaal","info");
+            }
+            case "routeErase" -> {
+                var d=o.get("dim").getAsString();
+                int n=o.has("x2")?routes.erase(d,Job.number(o,"x1",-30000000,30000000),Job.number(o,"z1",-30000000,30000000),
+                        Job.number(o,"x2",-30000000,30000000),Job.number(o,"z2",-30000000,30000000))
+                    :routes.eraseRoute(d,Job.number(o,"x1",-30000000,30000000),Job.number(o,"z1",-30000000,30000000));
+                if(n==0)throw new IllegalArgumentException("Geen routepunten op die plek.");
+                log("Routes gewist • "+n+" punten","info");
+                routesAt=0;
+            }
             case "travelSettings" -> {
                 if(o.has("cruise"))stations.cruise=Job.number(o,"cruise",1,3);
                 if(o.has("reconnect"))stations.reconnect=o.get("reconnect").getAsBoolean();
+                if(o.has("learn"))stations.learn=o.get("learn").getAsBoolean();
+                if(o.has("forgetRoutes") && o.get("forgetRoutes").getAsBoolean()){routes.clear();routesAt=0;log("Geleerde routes gewist.","info");}
                 Profile.save(profile,stations);
                 log("Reisinstellingen opgeslagen.","info");
+            }
+            case "minihud" -> {
+                var found=Proof.minihud(c);
+                if(found.isEmpty()) throw new IllegalArgumentException("Geen ingeschakelde despawn sphere van MiniHUD gevonden in deze dimensie.");
+                var here=owner.blockPosition();
+                spheres=found.stream().sorted(java.util.Comparator.comparingDouble(q->here.distSqr(new BlockPos(q.x(),q.y(),q.z())))).toList();
+                sphereId++;
+                log("MiniHUD • "+found.size()+" despawn sphere(s) gevonden","info");
+            }
+            case "proofZone" -> {
+                if(o.has("remove")){
+                    int i=Job.number(o,"remove",0,63);
+                    if(i>=stations.zones.size()) throw new IllegalArgumentException("Zone is al weg.");
+                    log("Uitsluitzone gewist • "+stations.zones.remove(i).name(),"info");
+                } else {
+                    if(a==null || b==null) throw new IllegalArgumentException("Markeer eerst twee hoeken met F7.");
+                    if(stations.zones.size()>=64) throw new IllegalArgumentException("Maximaal 64 zones.");
+                    String name=o.has("name")?o.get("name").getAsString().trim():"";
+                    if(name.isEmpty())name="Zone "+(stations.zones.size()+1);
+                    if(name.length()>28)name=name.substring(0,28);
+                    stations.zones.add(new Proof.Zone(Stations.dim(c),a,b,name));
+                    log("Uitsluitzone • "+name+" • "+a+" → "+b,"info");
+                }
+                Profile.save(profile,stations);
+            }
+            case "proofScan" -> {
+                if(running) throw new IllegalArgumentException("Pauzeer eerst de actieve taak.");
+                o.addProperty("type","PROOF");
+                var j=Job.parse(o,world.getMinY(),world.getMaxY());
+                proofScan=new Proof(world,Work.pos(j.a()),j.seconds(),List.copyOf(stations.zones));proofBlock=j.block();
+                note="Spawnplekken tellen…";
             }
             case "scan" -> {
                 if(running) throw new IllegalArgumentException("Taak bezig. De huidige scan wordt automatisch ververst.");
@@ -299,15 +384,21 @@ public final class AutoPilot implements ClientModInitializer {
                 log("Terrein gescand • Y "+survey.top+" tot "+survey.bottom,"info");
             }
             case "add" -> {
-                if(queue.size()>=32) throw new IllegalArgumentException("De wachtrij is vol.");
+                if(queue.size()>=QUEUE) throw new IllegalArgumentException("De wachtrij is vol.");
                 String here=Stations.dim(c);
                 String dim=o.has("dim")?o.get("dim").getAsString():here;
                 if(!dim.equals(here) && (!stations.fly || !stations.portals.containsKey(here) || !stations.portals.containsKey(dim)))
                     throw new IllegalArgumentException("Schakel vliegen in en registreer beide portaalzijden.");
                 Job j=Job.parse(o,dim.equals(here)?world.getMinY():dim.endsWith("the_nether")?0:-64,dim.equals(here)?world.getMaxY():dim.endsWith("the_nether")?255:319);
+                if(j.type()==Job.Kind.PROOF && !stations.fly) throw new IllegalArgumentException("Zet vliegen aan met V om te spawnproofen.");
                 if(j.type()==Job.Kind.WALK && walker==null && !stations.fly) throw new IllegalArgumentException("Zet vliegen aan bij Locaties of installeer Baritone voor lopen.");
-                queue.addLast(new Entry(++nextId,j.title(),j,dim));
-                log("Ingepland • "+j.title(),"info");
+                var parts=j.pieces();
+                if(queue.size()+parts.size()>QUEUE) throw new IllegalArgumentException("De wachtrij is vol.");
+                for(int i=0;i<parts.size();i++){
+                    var part=parts.get(i);
+                    queue.addLast(new Entry(++nextId,part.title()+(parts.size()>1?" • deel "+(i+1)+"/"+parts.size():""),part,dim));
+                }
+                log("Ingepland • "+j.title()+(parts.size()>1?" in "+parts.size()+" delen":""),"info");
                 if(!running && active==null) note="Klaar om te starten.";
             }
             case "chest", "access", "xp", "portal", "fly", "clearBoxes", "clearXp", "clearPortals" -> {
@@ -374,6 +465,19 @@ public final class AutoPilot implements ClientModInitializer {
     private void onEnd(Minecraft c) {
         if(web==null) return;
         tick++;
+        if(proofScan!=null){
+            if(world!=c.level || owner==null)proofScan=null;
+            else if(proofScan.step(500)){
+                int have=0;
+                for(int i=0;i<36;i++){var st=owner.getInventory().getItem(i);
+                    if(!st.isEmpty() && net.minecraft.core.registries.BuiltInRegistries.ITEM.getKey(st.getItem()).getPath().equals(proofBlock))have+=st.getCount();}
+                int need=proofScan.spots.size();
+                note="Spawnproof • "+need+" plekken binnen "+proofScan.radius+" blokken • je hebt "+have+" "+proofBlock
+                    +(have<need?" • nog "+(need-have)+" nodig":" • genoeg")
+                    +(proofScan.unloaded.isEmpty()?"":" • "+proofScan.unloaded.size()+" chunks niet geladen, dus waarschijnlijk meer");
+                log(note,"info");proofScan=null;
+            } else note="Spawnplekken tellen • "+proofScan.percent()+"%";
+        }
         if(world==c.level && owner==c.player && owner!=null && world!=null && running && !web.emergency.get()) {
             try {
                 if(loading>0) {
@@ -392,7 +496,9 @@ public final class AutoPilot implements ClientModInitializer {
                         active=new Work(c,walker,flight,stations,queue.getFirst().job,queue.getFirst().dim,x->log(x,"info"),atlas,()->Profile.save(profile,stations));
                         log("Gestart • "+active.job.title(),"info");
                     }
-                    boolean finished=active.tick();
+                    boolean eating=meal.tick(c);
+                    if(eating)active.meal();
+                    boolean finished=!eating && active.tick();
                     if(active.survey!=null) survey=active.survey;
                     if(finished) {
                         int skipped=active.skipped(),lost=active.ignored();
@@ -419,6 +525,17 @@ public final class AutoPilot implements ClientModInitializer {
             try { publish(c); } catch(RuntimeException|LinkageError e) { if(tick%100==0) LOG.warn("Status mislukt",e); }
         }
     }
+    private static List<String> allBlocks;
+    /** Every vanilla block id, for the blacklist. */
+    static List<String> blocks(){
+        if(allBlocks==null){
+            var out=new ArrayList<String>();
+            for(var key:net.minecraft.core.registries.BuiltInRegistries.BLOCK.keySet())
+                if(key.getNamespace().equals("minecraft") && !key.getPath().endsWith("air"))out.add(key.getPath());
+            java.util.Collections.sort(out);allBlocks=List.copyOf(out);
+        }
+        return allBlocks;
+    }
     private void publish(Minecraft c) {
         Map<String,Object> s=new LinkedHashMap<>();
         boolean online=world!=null && owner!=null;
@@ -426,8 +543,10 @@ public final class AutoPilot implements ClientModInitializer {
         s.put("returning",rejoin.pending());s.put("attempts",rejoin.attempts());s.put("loading",loading>0);
         s.put("persistent",profile!=null);s.put("session",session); s.put("online",online); s.put("running",running);
         s.put("chunks",atlas.visible());s.put("cached",atlas.remembered());
-        s.put("stations",stations); s.put("terrain",Job.TERRAIN); s.put("baritone",walker!=null); s.put("note",note); s.put("queue",queue);
-        s.put("log",lines); s.put("completed",completed); s.put("materials",Job.MATERIALS);
+        s.put("stations",stations);s.put("routePoints",routes.points());s.put("routeVersion",routes.version);s.put("recording",recording);
+        if(routes.version!=sentRoutes && web.watching() && System.nanoTime()-routesAt>4_000_000_000L){
+            web.routes(Map.of("version",routes.version,"dims",routes.export()));sentRoutes=routes.version;routesAt=System.nanoTime();} s.put("terrain",Job.TERRAIN); s.put("baritone",walker!=null); s.put("note",note); s.put("queue",queue);
+        s.put("log",lines); s.put("completed",completed); s.put("materials",Job.MATERIALS); s.put("blocks",blocks()); s.put("proofBlocks",Proof.blocks()); s.put("spheres",spheres); s.put("sphereId",sphereId);
         s.put("locations", locations); s.put("markId",markId);s.put("a",a);s.put("b",b);
         if(survey!=null) s.put("survey",survey);
         if(active!=null) {

@@ -6,8 +6,8 @@
 </head>
 <body>
 <header><div class="wrap row">
-<div class="brand"><svg viewBox="0 0 42 43" aria-hidden="true"><path fill="#c6ff79" d="M21 1 40 11 21 21 2 11Z"/><path fill="#80c356" d="M2 14 19 23V42L2 32Z"/><path fill="#548636" d="m23 23 17-9v18l-17 10Z"/><path fill="#122017" d="m11 11 10-5 10 5-10 5-4-2 5-3-3-1-5 3Z"/></svg>AutoPilot <small>0.4.0</small></div>
-<nav><button class="on" data-page="work">Werkplaats</button><button data-page="places">Locaties</button><button data-page="history">Logboek</button></nav>
+<div class="brand"><svg viewBox="0 0 42 43" aria-hidden="true"><path fill="#c6ff79" d="M21 1 40 11 21 21 2 11Z"/><path fill="#80c356" d="M2 14 19 23V42L2 32Z"/><path fill="#548636" d="m23 23 17-9v18l-17 10Z"/><path fill="#122017" d="m11 11 10-5 10 5-10 5-4-2 5-3-3-1-5 3Z"/></svg>AutoPilot <small>0.7.14</small></div>
+<nav><button class="on" data-page="work">Werkplaats</button><button data-page="places">Locaties</button><button data-page="routes">Routes</button><button data-page="history">Logboek</button></nav>
 <button id="stop" class="danger"><i></i>Noodstop <kbd>F9</kbd></button>
 </div></header>
 <main class="wrap">
@@ -27,7 +27,7 @@
 <div class="row"><h2>Nieuwe taak</h2><button class="sub" data-page="places" id="linkPlaces">Locaties</button></div>
 <form id="prompt"><input id="line" autocapitalize="off" autocomplete="off" placeholder="mine 120 74 -80 135 64 -65 met opslag" aria-label="Opdracht"><button class="soft" type="submit">Invullen</button></form>
 <div class="types">
-<button class="on" data-type="MINE">Graven</button><button data-type="BUILD">Bouwen</button><button data-type="DEPOT">Opslag</button><button data-type="WALK">Reizen</button><button data-type="WAIT">Wachten</button>
+<button class="on" data-type="MINE">Graven</button><button data-type="BUILD">Bouwen</button><button data-type="DEPOT">Opslag</button><button data-type="PROOF">Spawnproof</button><button data-type="WALK">Reizen</button><button data-type="WAIT">Wachten</button>
 </div>
 <form id="job">
 <div id="coords">
@@ -38,6 +38,14 @@
 <div class="xyz" id="b"></div></div>
 </div>
 <div class="row" id="filter"><label for="block">Blokkeuze</label><select id="block"></select></div>
+<div id="proofBox" hidden>
+<div class="row"><label for="radius">Straal van de bol</label><input id="radius" type="number" value="128" min="24" max="128"></div>
+<div class="row actions"><button type="button" class="sub" id="minihud">Neem MiniHUD-bol over</button></div>
+<div class="row"><h3>Uitsluitzones</h3><small id="zoneCount">0</small></div>
+<p class="hint">Farms en andere plekken die zo moeten blijven. Markeer twee hoeken met F7, geef een naam en voeg toe. Hier plaatst hij niets en graaft hij nooit doorheen.</p>
+<div class="row"><input id="zoneName" maxlength="28" placeholder="Bijv. Gold farm" aria-label="Naam zone"><button type="button" class="soft" id="addZone">F7-selectie toevoegen</button></div>
+<div id="zones" class="chips"></div>
+</div>
 <div id="storagePlan">
 <div class="row" id="depotToggle"><label for="autoStore">Opslag naast de mijn bouwen</label><label class="switch"><input id="autoStore" type="checkbox"><span></span></label></div>
 <div id="depotChoices" hidden>
@@ -76,12 +84,16 @@
 <article><div class="row"><h2>Werkbanken</h2><small>In de buurt</small></div><p>AutoPilot vergelijkt de reis met het hout voor een nieuwe werkbank. De keuze zie je in het logboek.</p><div id="tables"></div></article>
 <article><h2>XP-farm</h2><p>Ga op de slagplek staan en kijk recht naar het punt waar de monsters komen. Gebruik Mending. Met een zwaard in de hotbar en een vrije tweede hand kan de bot tijdens het repareren met het zwaard slaan.</p>
 <div id="xpPoint"></div><div class="row actions"><button data-set="xp" class="primary">Slagplek opslaan</button><button class="sub" data-set="clearXp">Wis plek</button></div></article>
+<article><div class="row"><h2>Blacklist</h2><small id="blackCount">0 blokken</small></div>
+<p>Blokken op deze lijst hakt de bot nooit, ook niet bij <b>Alle blokken</b>. Typ een naam, bijvoorbeeld <span class="mono">glowstone</span>, en kies uit de lijst. Klik op een blok om het weer toe te staan.</p>
+<form id="blackForm"><input id="blackInput" list="allBlocks" maxlength="64" placeholder="Zoek een blok" aria-label="Blok voor de blacklist" autocomplete="off"><button class="soft">Toevoegen</button></form>
+<datalist id="allBlocks"></datalist><div id="blacklist" class="chips"></div></article>
 <article><h2>Mijn locaties</h2><form id="bookmark"><input id="name" maxlength="28" placeholder="Bijv. Witch farm" aria-label="Naam locatie"><button class="soft">Hier opslaan</button></form><div id="saved"></div></article>
 </div>
 <div class="stack">
 <article><div class="row"><h2>Vliegen</h2><label class="switch"><input type="checkbox" id="fly" aria-label="Vliegen"><span></span></label></div>
 <div class="row flightChoice"><label for="flightSpeed">Handmatig vliegen</label><select id="flightSpeed"><option value="1">Rustig</option><option value="2" selected>Normaal</option><option value="3">Snel</option></select></div>
-<div class="row flightChoice"><label for="cruise">Bot · kruissnelheid</label><select id="cruise"><option value="1">Rustig · 5,7 b/s</option><option value="2" selected>Normaal · 8,4 b/s</option><option value="3">Snel · 10,8 b/s</option></select></div>
+<div class="row flightChoice"><label for="cruise">Bot · kruissnelheid</label><select id="cruise"><option value="1">Rustig · 10 b/s</option><option value="2" selected>Normaal · 15 b/s</option><option value="3">Snel · 20 b/s</option></select></div>
 <p><kbd id="flightKey">V</kbd> Aan of uit &nbsp; <kbd>Spatie</kbd> Stijgen &nbsp; <kbd>Shift</kbd> Dalen</p>
 <div id="flightStatus" class="mono" role="status"></div><p id="flightHint"></p>
 <div class="mono inset" id="bar"></div></article>
@@ -92,6 +104,14 @@
 <article><h2>Bediening</h2><p><kbd>F7</kbd> Richt op een blok en markeer hoek A, daarna B.</p><p><kbd>F8</kbd> Open dit lokale dashboard.</p><p><kbd>F9</kbd> Stop de huidige taak en wis de wachtrij.</p><p id="retention"></p><p><kbd>Shift + F8</kbd> Kopieer de tijdelijke link als je browser niet opent. Houd de link privé.</p></article>
 </div>
 </section>
+<section id="routes" hidden><article>
+<h2>Routekaart</h2><div class="routeTools"><select id="routeDim" aria-label="Dimensie"><option value="minecraft:overworld">Overworld</option><option value="minecraft:the_nether">Nether</option><option value="minecraft:the_end">End</option></select>
+<select id="routeMode" aria-label="Wat doet klikken"><option value="view">Bekijken</option><option value="area">Gebied wissen</option><option value="route">Hele route wissen</option></select>
+<button class="sub" id="routeHome">Naar mij</button><button class="primary" id="routeRecord">● Route opnemen</button></div>
+<p id="routeHint">Druk op Route opnemen en vlieg zelf de weg die de bot moet nemen. Stop de opname als je er bent. Bij reizen gaat de bot naar een opgenomen route als die binnen 64 blokken ligt, volgt die tot het punt dat het dichtst bij zijn doel ligt en vliegt dan zelf verder. De kaart toont de chunks rond je op jouw hoogte.</p>
+<canvas id="routeMap" width="1200" height="640" aria-label="Kaart van je geleerde routes, van boven gezien"></canvas>
+<div class="row"><div class="mono inset" id="routeInfo"></div><small>Bekijken: slepen en scrollen · Gebied wissen: sleep een rechthoek · Hele route wissen: klik erop · kleur = hoogte (blauw laag, rood hoog) · witte stip = jij</small></div>
+</article></section>
 <section id="history" hidden><article><div class="row"><h2>Activiteit</h2><small>Laatste 80 meldingen</small></div><div id="logs"></div></article></section>
 <footer>AutoPilot <span>·</span> Fabric 26.3 <span>·</span> Alleen op deze pc</footer>
 </main>

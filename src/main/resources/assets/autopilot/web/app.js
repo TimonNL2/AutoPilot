@@ -20,9 +20,10 @@ async function run(action,data={},message){
  try{await request(action,data);if(message)toast(message);return true}catch(e){toast(e.message);return false}
 }
 function page(id){
- for(const p of ['work','places','history'])$(p).hidden=p!==id;
+ for(const p of ['work','places','routes','history'])$(p).hidden=p!==id;
  for(const b of document.querySelectorAll('nav button'))b.classList.toggle('on',b.dataset.page===id);
- put('title',({work:'Werkplaats',places:'Locaties',history:'Logboek'})[id]);
+ put('title',({work:'Werkplaats',places:'Locaties',routes:'Routes',history:'Logboek'})[id]);
+ if(id==='routes'){routeFollow=true;loadRoutes(true)}
  scrollTo(0,0)
 }
 document.querySelectorAll('[data-page]').forEach(b=>b.onclick=()=>page(b.dataset.page));
@@ -37,6 +38,7 @@ $('fly').onchange=$('flightSpeed').onchange=async()=>{
 };
 $('cruise').onchange=()=>run('travelSettings',{cruise:Number($('cruise').value)},'Kruissnelheid aangepast');
 $('reconnect').onchange=()=>run('travelSettings',{reconnect:$('reconnect').checked},'Verbindingsinstelling aangepast');
+
 $('depotCount').add(new Option('Auto · 1–8','auto'));
 for(let n=1;n<=8;n++)$('depotCount').add(new Option(String(n),n));
 $('depotCount').value='auto';
@@ -64,9 +66,15 @@ for(const group of ['a','b'])for(const axis of ['x','y','z']){
 }
 function fill(p,n=''){if(p)for(const a of ['x','y','z'])$(a+n).value=p[a];preview()}
 $('here').onclick=()=>{fill(state?.position);$('dimension').value=state.dim};
+$('radius').oninput=()=>preview();
 $('useMarks').onclick=()=>{if(!state?.b)return toast('Wijs eerst twee blokken aan met F7.');fill(state.a);fill(state.b,'2');$('dimension').value=state.dim};
 function read(){
  const data={type:kind,dim:$('dimension').value,block:$('block').value};
+ if(kind==='PROOF'){
+  data.radius=$('radius').value;
+  for(const axis of ['x','y','z']){let v=$(axis).value.trim();if(!/^-?\d{1,8}$/.test(v))throw Error('Vul het middelpunt in met hele getallen.');data[axis]=Number(v)}
+  return data
+ }
  if(kind==='DEPOT'||(kind==='MINE'&&$('autoStore').checked)){data.autoSize=kind==='MINE'&&$('depotCount').value==='auto';data.depot=data.autoSize?8:Number($('depotCount').value);data.unload=kind==='DEPOT'&&$('unload').checked}
  if(kind==='DEPOT')data.block='terrain';
  if(kind==='WAIT')return {...data,seconds:$('seconds').value};
@@ -82,21 +90,26 @@ function volume(j){
  return lengths.join(' × ')+'   ·   '+fmt(lengths.reduce((a,b)=>a*b,1))+' plekken'
 }
 function preview(){
+ if(kind==='PROOF'){try{const j=read();put('size','Bol met straal '+j.radius+' rond '+[j.x,j.y,j.z].join(' '))}catch{put('size','Kies het middelpunt')}return}
  try{put('size',volume(read()))}catch{put('size','Kies beide hoeken')}
 }
 function setKind(k){
- kind=k;cost();const area=k==='MINE'||k==='BUILD'||k==='DEPOT';
+ kind=k;cost();const proof=k==='PROOF',area=k==='MINE'||k==='BUILD'||k==='DEPOT';
  document.querySelectorAll('[data-type]').forEach(b=>b.classList.toggle('on',b.dataset.type===k));
  $('coords').hidden=k==='WAIT';$('delay').hidden=k!=='WAIT';
  for(const id of ['cornerB','filter','preview'])$(id).hidden=!area;
- $('filter').hidden=!area||k==='DEPOT';
- put('pt',area?'Hoek A':'Bestemming');
+ $('filter').hidden=!(area||proof)||k==='DEPOT';
+ $('proofBox').hidden=!proof;$('preview').hidden=!(area||proof);
+ put('pt',area?'Hoek A':proof?'Middelpunt (AFK-plek)':'Bestemming');
+ put('scan',proof?'Tel spawnplekken':'Scan gebied');
  $('block').replaceChildren();
+ if(proof&&state?.proofBlocks)for(const name of state.proofBlocks)$('block').add(new Option(name,name));
+ if(proof&&state?.proofBlocks?.includes('smooth_stone_slab'))$('block').value='smooth_stone_slab';
  if(state?.materials && area){
-  const blocks=k==='MINE'?['terrain',...new Set([...state.materials,...state.terrain].sort())]:state.materials;
-  for(const name of blocks)$('block').add(new Option(name==='terrain'?'Terrein en ertsen':name,name));
+  const blocks=k==='MINE'?['all','terrain',...new Set([...state.materials,...state.terrain].sort())]:state.materials;
+  for(const name of blocks)$('block').add(new Option(name==='all'?'Alle blokken (behalve blacklist)':name==='terrain'?'Terrein en ertsen':name,name));
  }
- put('explain',({DEPOT:'Kies de grenzen van je mijn. De bot zoekt buiten dit gebied een vrije vloer voor je opslag. De mijn zelf blijft intact.',MINE:'Met V ingeschakeld loopt de bot tijdens het graven mee over veilige stroken. Kies nether_bricks voor een Netherfort. Gebruik F7 voor beide hoeken of vul XYZ in.',BUILD:'Vult alleen lucht met één bloksoort uit je hotbar. Begin tegen een bestaande steunwand of vloer.',WALK:'Gebruik de coördinaten van je voeten. Vliegen stel je in bij Locaties. Lopen vereist Baritone.',WAIT:'De speler wacht op de huidige plek. Eén seconde is 20 clientticks.'})[k]);
+ put('explain',({DEPOT:'Kies de grenzen van je mijn. De bot zoekt buiten dit gebied een vrije vloer voor je opslag. De mijn zelf blijft intact.',PROOF:'Vult elke plek waar een mob kan spawnen binnen de bol met het gekozen blok. Hij ziet ook grotten in geladen chunks en graaft er zo nodig zelf heen, alleen door natuurlijke blokken. Vliegen (V) moet aan staan. Tel eerst de plekken om te zien hoeveel blokken je nodig hebt.',MINE:'Met V ingeschakeld loopt de bot tijdens het graven mee over veilige stroken. Kies nether_bricks voor een Netherfort. Gebruik F7 voor beide hoeken of vul XYZ in.',BUILD:'Vult alleen lucht met één bloksoort uit je hotbar. Begin tegen een bestaande steunwand of vloer.',WALK:'Gebruik de coördinaten van je voeten. Vliegen stel je in bij Locaties. Lopen vereist Baritone.',WAIT:'De speler wacht op de huidige plek. Eén seconde is 20 clientticks.'})[k]);
  preview()
 }
 document.querySelectorAll('[data-type]').forEach(b=>b.onclick=()=>setKind(b.dataset.type));
@@ -127,7 +140,17 @@ $('prompt').onsubmit=e=>{
  if(q.includes('overworld'))$('dimension').value='minecraft:overworld';
  preview();toast('Ingevuld. Controleer de taak en zet hem in de wachtrij.')
 };
+$('minihud').onclick=()=>run('minihud',{},'MiniHUD-bol gezocht');
+$('addZone').onclick=async()=>{if(await run('proofZone',{name:$('zoneName').value},'Zone toegevoegd'))$('zoneName').value=''};
+let lastSphere=0,lastZones='';
+function refreshProof(s){
+ if(s.sphereId!==lastSphere){lastSphere=s.sphereId;const q=s.spheres?.[0];if(q){setKind('PROOF');$('x').value=q.x;$('y').value=q.y;$('z').value=q.z;$('radius').value=q.radius;$('dimension').value=s.dim;preview();toast('MiniHUD-bol overgenomen: '+[q.x,q.y,q.z].join(' ')+' · straal '+q.radius)}}
+ const zones=s.stations.zones||[],key=JSON.stringify(zones);if(key===lastZones)return;lastZones=key;
+ put('zoneCount',String(zones.length));$('zones').replaceChildren();
+ zones.forEach((z,i)=>{const chip=el('button',z.name+' · '+dim(z.dim)+'  ✕','sub');chip.type='button';chip.title=xyz(z.a)+' → '+xyz(z.b);chip.onclick=()=>run('proofZone',{remove:i});$('zones').append(chip)})
+}
 $('scan').onclick=async()=>{
+ if(kind==='PROOF'){try{const j=read();if(j.dim!==state.dim)throw Error('Tel vanuit de gekozen dimensie.');await run('proofScan',j,'Tellen gestart. De uitkomst verschijnt bij de wachtrij en in het logboek.')}catch(e){toast(e.message)}return}
  try{const j=read();if(j.dim!==state.dim)throw Error('Scan vanuit de gekozen dimensie.');
  if(await run('scan',j,'Terrein gescand')){overview=false;showScan=true;track=true;prevScan=''}}catch(e){toast(e.message)}
 };
@@ -140,7 +163,7 @@ $('job').onsubmit=e=>{
   pending={...j,confirm:true,session:state.session};
   put('review',[({MINE:'Afgraven',DEPOT:'Alleen opslag bouwen',BUILD:'Bouwen'})[j.type]+' in '+dim(j.dim),
    [j.x,j.y,j.z].join(' ')+'   →   '+[j.x2,j.y2,j.z2].join(' '),volume(j),
-   j.type==='DEPOT'?'Dit zijn de grenzen van je mijn. Er wordt niets afgegraven.':j.block==='terrain'?'Natuurlijke blokken en ertsen, ook als je die zelf hebt geplaatst.':j.block,
+   j.type==='DEPOT'?'Dit zijn de grenzen van je mijn. Er wordt niets afgegraven.':j.block==='all'?'Alle blokken behalve je blacklist. Kisten en andere blokken met inhoud blijven staan. Water in een laag wordt eerst met blokken uit je inventory afgedekt.':j.block==='terrain'?'Natuurlijke blokken en ertsen, ook als je die zelf hebt geplaatst.':j.block,
    j.depot?'Buiten de selectie plaatsen en vrijgeven voor opslag • maximaal '+j.depot+' shulkerbox(en), één restkist en zo nodig een werkbank. Mag materialen uit je inventory en gemarkeerde bronnen gebruiken.':'',
    j.unload?'Ook je al aanwezige graafmaterialen worden gelost.':'',
    j.type==='MINE'&&!j.depot&&!state.stations.chests.some(b=>!b.source)?'Geen opslag ingesteld. Drops blijven in je inventory zolang er plek is.':'',
@@ -255,6 +278,7 @@ function refreshLocations(s){
  $('cruise').disabled=false;
  $('reconnect').checked=st.reconnect&&s.persistent;
  $('reconnect').disabled=!s.persistent;
+ put('routeRecord',s.recording?'■ Opname stoppen':'● Route opnemen');$('routeRecord').classList.toggle('rec',!!s.recording);
  put('rejoinHint',s.persistent?'Na een kick of verbindingsfout probeert de bot tijdens een taak opnieuw in te loggen op dezelfde server. Houd Minecraft open. Kies Noodstop om te annuleren.':'Deze optie is beschikbaar op een multiplayerserver. In singleplayer blijft de wachtrij in deze wereld.');
  put('rejoinState',!s.persistent?'Singleplayer':st.reconnect?'Eerste poging na 5 s · maximaal 5 pogingen':'Automatisch verbinden staat uit');
  $('flightSpeed').value=String(st.flySpeed);
@@ -327,9 +351,9 @@ function paint(s){
  const p=s.progress;
  put('message',s.loading?'Terrein laden en voortgang controleren…':s.running&&p?p.info:s.note);
  $('progress').hidden=!p?.total;if(p?.total){$('progress').max=p.total;$('progress').value=p.done+p.skipped}
- put('details',!p?'':p.retry?'Nieuwe poging over '+Math.ceil(p.retry/20)+' s':s.queue[0]?.job.type==='MINE'?
+ put('details',!p?'':p.retry?'Nieuwe poging over '+Math.ceil(p.retry/20)+' s':s.queue[0]?.job.type==='PROOF'?fmt(p.done)+' / '+fmt(p.total)+' spawnplekken afgedekt':s.queue[0]?.job.type==='MINE'?
   fmt(p.done)+' / '+fmt(p.total)+' blokken · '+Number(p.rate||0).toFixed(2).replace('.',',')+' blokken/s · '+fmt(p.picked||0)+' items opgepakt · '+p.skipped+' overgeslagen · '+p.lost+' drops genegeerd':'');
- refreshQueue(s);refreshLocations(s);
+ refreshQueue(s);refreshLocations(s);refreshBlacklist(s);refreshProof(s);
  $('inventory').replaceChildren();put('itemCount',Object.keys(s.items).length+' soorten');
  for(const [item,count] of Object.entries(s.items)){let chip=el('span',item.replaceAll('_',' '));chip.append(el('b',fmt(count)));$('inventory').append(chip)}
  $('logs').replaceChildren();
@@ -337,9 +361,115 @@ function paint(s){
  if(!overview && s.survey && (s.running && s.queue[0]?.job.type==='MINE' && !prevScan))showScan=true;
  draw()
 }
+let lastBlack='',listed=false;
+function refreshBlacklist(s){
+ if(!listed&&s.blocks){listed=true;for(const b of s.blocks)$('allBlocks').append(new Option(b))}
+ const list=s.stations.blacklist||[],key=list.join();if(key===lastBlack)return;lastBlack=key;
+ put('blackCount',list.length+(list.length===1?' blok':' blokken'));
+ $('blacklist').replaceChildren();
+ for(const b of list){const chip=el('button',b.replaceAll('_',' ')+'  ✕','sub');chip.type='button';chip.title='Haal '+b+' van de blacklist';chip.onclick=()=>run('blacklist',{block:b,on:false});$('blacklist').append(chip)}
+}
+$('blackForm').onsubmit=async e=>{e.preventDefault();const b=$('blackInput').value.trim().toLowerCase().replace(/^minecraft:/,'').replaceAll(' ','_');if(!b)return;if(await run('blacklist',{block:b,on:true},b+' wordt niet meer gehakt'))$('blackInput').value=''};
 async function poll(){
  try{paint(await request())}
  catch(e){put('status','Geen verbinding');$('led').classList.remove('live');$('banner').hidden=false;put('banner',!auth?'Open de lokale link via F8 in Minecraft.':e.message+' · Druk op F8 om opnieuw te verbinden.');$('start').disabled=true;$('plan').disabled=true}
  setTimeout(poll,550)
 }
 setKind(kind);poll()
+
+// Route map: the learned routes seen from above. Drag and scroll to look
+// around; erase an area or a whole route with the chosen mode.
+let routeData=null,routeLoaded=-1,routeFollow=true,routeView={x:0,z:0,scale:2},routeDrag=null;
+const rmap=$('routeMap'),rctx=rmap.getContext('2d');
+async function loadRoutes(force){
+ if(!state||(!force&&state.routeVersion===routeLoaded))return;
+ try{
+  const r=await fetch('/api/routes',{headers:{'Authorization':'Bearer '+auth},cache:'no-store',signal:AbortSignal.timeout(8000)});
+  if(!r.ok)return;routeData=await r.json();routeLoaded=routeData.version??-1;drawRoutes();
+ }catch(e){}
+}
+function routeGraph(){return routeData?.dims?.[$('routeDim').value]}
+function toScreen(x,z){return [(x-routeView.x)*routeView.scale+rmap.width/2,(z-routeView.z)*routeView.scale+rmap.height/2]}
+function toWorld(px,py){return [Math.round((px-rmap.width/2)/routeView.scale+routeView.x),Math.round((py-rmap.height/2)/routeView.scale+routeView.z)]}
+function canvasPoint(e){const b=rmap.getBoundingClientRect();return [(e.clientX-b.left)*rmap.width/b.width,(e.clientY-b.top)*rmap.height/b.height]}
+function drawRoutes(){
+ if($('routes').hidden)return;
+ const g=routeGraph(),w=rmap.width,h=rmap.height;
+ if(routeFollow&&state?.position&&state.dim===$('routeDim').value){routeView.x=state.position.x;routeView.z=state.position.z}
+ rctx.fillStyle='#141a17';rctx.fillRect(0,0,w,h);
+ // Grid every 100 or 1000 blocks, depending on the zoom.
+ const step=routeView.scale>.3?100:1000;rctx.strokeStyle='#222c27';rctx.lineWidth=1;rctx.beginPath();
+ const [x0,z0]=toWorld(0,0),[x1,z1]=toWorld(w,h);
+ for(let x=Math.ceil(x0/step)*step;x<=x1;x+=step){const [sx]=toScreen(x,0);rctx.moveTo(sx,0);rctx.lineTo(sx,h)}
+ for(let z=Math.ceil(z0/step)*step;z<=z1;z+=step){const [,sy]=toScreen(0,z);rctx.moveTo(0,sy);rctx.lineTo(w,sy)}
+ rctx.stroke();
+ const ov=state?.overview;
+ if(ov&&state.dim===$('routeDim').value){
+  const cs=4*routeView.scale;
+  for(const t of ov.tiles)for(let i=0;i<16;i++){
+   const wx=t.x*16+(i%4)*4,wz=t.z*16+((i/4)|0)*4,[sx,sy]=toScreen(wx,wz);
+   if(sx>w||sy>h||sx+cs<0||sy+cs<0)continue;
+   rctx.globalAlpha=t.loaded?.85:.45;rctx.fillStyle=colors[+t.cells[i]]||'#000';rctx.fillRect(sx,sy,cs+.5,cs+.5);
+  }
+  rctx.globalAlpha=1;
+ }
+ let n=0;
+ if(g&&g.n.length){
+  const nd=g.n,ed=g.e;n=nd.length/3;let lo=1e9,hi=-1e9;
+  for(let i=1;i<nd.length;i+=3){lo=Math.min(lo,nd[i]);hi=Math.max(hi,nd[i])}
+  const lw=Math.max(2,Math.min(5,routeView.scale*1.5));rctx.lineCap='round';
+  // Dark outline first, so routes stand out on the terrain.
+  rctx.strokeStyle='#0b0f0d';rctx.lineWidth=lw+3;rctx.beginPath();
+  for(let i=0;i<ed.length;i+=2){const a=ed[i]*3,b=ed[i+1]*3,[ax,ay]=toScreen(nd[a],nd[a+2]),[bx,by]=toScreen(nd[b],nd[b+2]);rctx.moveTo(ax,ay);rctx.lineTo(bx,by)}
+  rctx.stroke();rctx.lineWidth=lw;
+  for(let i=0;i<ed.length;i+=2){
+   const a=ed[i]*3,b=ed[i+1]*3,[ax,ay]=toScreen(nd[a],nd[a+2]),[bx,by]=toScreen(nd[b],nd[b+2]);
+   if(Math.max(ax,bx)<0||Math.min(ax,bx)>w||Math.max(ay,by)<0||Math.min(ay,by)>h)continue;
+   const t=hi>lo?((nd[a+1]+nd[b+1])/2-lo)/(hi-lo):.5;
+   rctx.strokeStyle=`hsl(${220-220*t},75%,60%)`;rctx.beginPath();rctx.moveTo(ax,ay);rctx.lineTo(bx,by);rctx.stroke();
+  }
+ }
+ if(state?.position&&state.dim===$('routeDim').value){
+  const [px,py]=toScreen(state.position.x,state.position.z);
+  rctx.fillStyle='#f8ffed';rctx.beginPath();rctx.arc(px,py,6,0,7);rctx.fill();
+ }
+ if(routeDrag?.area){
+  rctx.strokeStyle='#ff693c';rctx.setLineDash([6,4]);rctx.lineWidth=2;
+  rctx.strokeRect(routeDrag.sx,routeDrag.sy,routeDrag.ex-routeDrag.sx,routeDrag.ey-routeDrag.sy);rctx.setLineDash([]);
+ }
+ put('routeInfo',fmt(n)+' punten in '+dim($('routeDim').value)+' · midden '+Math.round(routeView.x)+' '+Math.round(routeView.z)+' · '+(routeView.scale>=1?routeView.scale.toFixed(1)+' px per blok':(1/routeView.scale).toFixed(1)+' blokken per px'));
+}
+rmap.onmousedown=e=>{
+ const [sx,sy]=canvasPoint(e),mode=$('routeMode').value;
+ if(mode==='route'){
+  const [x,z]=toWorld(sx,sy);
+  if(confirm('De hele route bij '+x+' '+z+' wissen?'))run('routeErase',{dim:$('routeDim').value,x1:x,z1:z},'Route gewist').then(()=>setTimeout(()=>loadRoutes(true),400));
+  return;
+ }
+ routeDrag={sx,sy,ex:sx,ey:sy,area:mode==='area',vx:routeView.x,vz:routeView.z};
+};
+addEventListener('mousemove',e=>{
+ if(!routeDrag)return;const [ex,ey]=canvasPoint(e);routeDrag.ex=ex;routeDrag.ey=ey;
+ if(!routeDrag.area){routeFollow=false;routeView.x=routeDrag.vx-(ex-routeDrag.sx)/routeView.scale;routeView.z=routeDrag.vz-(ey-routeDrag.sy)/routeView.scale}
+ drawRoutes();
+});
+addEventListener('mouseup',()=>{
+ const d=routeDrag;routeDrag=null;if(!d)return;
+ if(d.area&&Math.abs(d.ex-d.sx)>4&&Math.abs(d.ey-d.sy)>4){
+  const [x1,z1]=toWorld(d.sx,d.sy),[x2,z2]=toWorld(d.ex,d.ey);
+  if(confirm('Alle routepunten tussen '+x1+' '+z1+' en '+x2+' '+z2+' wissen?'))
+   run('routeErase',{dim:$('routeDim').value,x1,z1,x2,z2},'Routes in gebied gewist').then(()=>setTimeout(()=>loadRoutes(true),400));
+ }
+ drawRoutes();
+});
+rmap.onwheel=e=>{
+ e.preventDefault();const [px,py]=canvasPoint(e),[wx,wz]=toWorld(px,py);
+ routeView.scale=Math.min(16,Math.max(.02,routeView.scale*(e.deltaY<0?1.25:.8)));
+ if(!routeFollow){const [nx,nz]=toWorld(px,py);routeView.x+=wx-nx;routeView.z+=wz-nz}
+ drawRoutes();
+};
+$('routeDim').onchange=()=>{routeFollow=state?.dim===$('routeDim').value;drawRoutes()};
+$('routeRecord').onclick=()=>run('routeRecord',{on:!state?.recording},state?.recording?'Opname gestopt':'Opname gestart · vlieg nu zelf de route');
+$('routeHome').onclick=()=>{if(state?.dim)$('routeDim').value=state.dim;routeFollow=true;drawRoutes()};
+setInterval(()=>{if(!$('routes').hidden){loadRoutes(false);drawRoutes()}},1000);
+

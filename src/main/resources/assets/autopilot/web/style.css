@@ -5,7 +5,7 @@ body{margin:0;background:var(--bg);color:var(--text);font:15px/1.45 'Segoe UI',s
 .wrap{width:min(1160px,93%);margin:auto}
 header{border-bottom:1px solid var(--edge);background:#141715}
 header .wrap{min-height:75px}
-.row,.brand,nav,.stats,.types,.actions,.xyz,#prompt,#bookmark,.chips,.coordsHead,#legend{display:flex;align-items:center;gap:12px}
+.row,.brand,nav,.stats,.types,.actions,.xyz,#prompt,#bookmark,#blackForm,.chips,.coordsHead,#legend{display:flex;align-items:center;gap:12px}
 .row{justify-content:space-between}
 .brand{font-size:21px;font-weight:720;letter-spacing:-.7px;gap:10px}
 .brand svg{width:32px}
@@ -46,9 +46,9 @@ h2{font-size:18px;font-weight:620;letter-spacing:-.45px}
 article{min-width:0;overflow-wrap:anywhere}
 input,select{background:#101411;max-width:100%;width:100%;font:14px/1.5 var(--mono)}
 select,#seconds{width:62%;font-size:14px}
-#prompt,#bookmark{gap:7px;margin:17px 0}
+#prompt,#bookmark,#blackForm{gap:7px;margin:17px 0}
 #prompt input::placeholder{color:#899589}
-#prompt button,#bookmark button{font-size:13px}
+#prompt button,#bookmark button,#blackForm button{font-size:13px}
 .types{background:var(--bg);gap:3px;padding:4px;border-radius:10px}
 .types button{flex:1;min-width:0;border:none;color:#b1bdb5;background:transparent;padding:9px 2px}
 .types .on,.types .on:hover{background:#32432c;color:var(--lime)}
@@ -109,3 +109,8 @@ footer{padding:23px 0 36px;color:#849186;font-size:13px}footer span{padding:0 8p
 #flightStatus{color:var(--lime);margin-top:16px}
 .flightChoice{margin-top:16px;flex-wrap:wrap}.flightChoice select{width:auto;min-width:115px}
 @media(max-width:480px){.types button{font-size:12px}.types{gap:0}.loc{gap:6px}.loc button{font-size:12px;padding:5px 7px}.types{flex-wrap:wrap}.types button{min-width:52px}}
+#proofBox h3{font-size:14px;margin:16px 0 0}#proofBox input{max-width:220px}
+#routeMap{image-rendering:auto;cursor:crosshair;border-radius:8px;margin:10px 0;touch-action:none}
+.routeTools{display:flex;flex-wrap:wrap;gap:8px;margin:10px 0}
+.routeTools select{flex:1 1 180px}
+button#routeRecord.rec{background:#ff693c;color:#111;border-color:#ff693c}

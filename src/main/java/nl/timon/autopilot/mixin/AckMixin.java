@@ -15,4 +15,8 @@ abstract class AckMixin {
     private void autopilot$ack(int sequence, CallbackInfo ci) {
         AutoPilot.acknowledge((ClientLevel)(Object)this, sequence);
     }
+    @Inject(method = "setServerVerifiedBlockState", at = @At("RETURN"))
+    private void autopilot$verified(net.minecraft.core.BlockPos pos, net.minecraft.world.level.block.state.BlockState state, int flags, CallbackInfo ci) {
+        AutoPilot.verified((ClientLevel)(Object)this, pos, state);
+    }
 }

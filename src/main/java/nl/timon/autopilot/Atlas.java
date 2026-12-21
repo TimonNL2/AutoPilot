@@ -21,9 +21,26 @@ final class Atlas {
     private final Map<String,LinkedHashSet<BlockPos>> tracks=new HashMap<>();
     private final Map<Key,List<BlockPos>> tables=new HashMap<>();
     private final Deque<Key> refresh=new ArrayDeque<>();
+    // Chunks with Nether fortress or bastion blocks, or a spawner.
+    private final Set<Key> danger=new HashSet<>();
+    static boolean dangerous(BlockState s){
+        var b=s.getBlock();
+        return b==Blocks.NETHER_BRICKS || b==Blocks.NETHER_BRICK_FENCE || b==Blocks.NETHER_BRICK_STAIRS || b==Blocks.SPAWNER
+            || b==Blocks.POLISHED_BLACKSTONE_BRICKS || b==Blocks.CRACKED_POLISHED_BLACKSTONE_BRICKS || b==Blocks.GILDED_BLACKSTONE
+            || b==Blocks.CHISELED_POLISHED_BLACKSTONE || b==Blocks.POLISHED_BLACKSTONE_BRICK_STAIRS || b==Blocks.POLISHED_BLACKSTONE_BRICK_WALL;
+    }
     private void index(Key k, LevelChunk chunk){
         var next=new ArrayList<BlockPos>();
         var levels=chunk.getSections();
+        int risky=0;
+        for(var section:levels){
+            if(risky>=24 || section.hasOnlyAir() || !section.maybeHas(Atlas::dangerous))continue;
+            for(int j=0;j<4096 && risky<24;j++){
+                var st=section.getBlockState(j&15,j>>8,(j>>4)&15);
+                if(dangerous(st))risky+=st.getBlock()==Blocks.SPAWNER?24:1;
+            }
+        }
+        if(risky>=24)danger.add(k);else danger.remove(k);
         for(int i=0;i<levels.length;i++){
             var section=levels[i];
             if(section.hasOnlyAir() || !section.maybeHas(s->s.getBlock()==Blocks.CRAFTING_TABLE))continue;
@@ -34,6 +51,14 @@ final class Atlas {
             }
         }
         if(next.isEmpty())tables.remove(k);else tables.put(k,next);
+    }
+    /** Within a chunk of a fortress, bastion or spawner seen this session. */
+    boolean risky(ClientLevel level,BlockPos p){
+        if(danger.isEmpty())return false;
+        String dim=level.dimension().identifier().toString();
+        int cx=p.getX()>>4,cz=p.getZ()>>4;
+        for(int x=-1;x<=1;x++)for(int z=-1;z<=1;z++)if(danger.contains(new Key(dim,cx+x,cz+z)))return true;
+        return false;
     }
     List<BlockPos> tables(ClientLevel level,BlockPos near,int radius){
         var found=new ArrayList<BlockPos>();
@@ -64,7 +89,7 @@ final class Atlas {
         ClientChunkEvents.CHUNK_UNLOAD.register((world,chunk)->{
             Key k=key(world,chunk.getPos()); if(live.remove(k,chunk)){refresh.remove(k);save(k,chunk);}
         });
-        ClientPlayConnectionEvents.DISCONNECT.register((listener,c)->{live.clear();past.clear();tracks.clear();tables.clear();refresh.clear();});
+        ClientPlayConnectionEvents.DISCONNECT.register((listener,c)->{live.clear();past.clear();tracks.clear();tables.clear();refresh.clear();danger.clear();});
     }
     void changedWorld(ClientLevel newLevel){
         // Some portal transitions do not issue individual unload callbacks.

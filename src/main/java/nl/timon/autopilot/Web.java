@@ -47,6 +47,8 @@ final class Web implements AutoCloseable {
     URI link() { return URI.create("http://"+host+"/#"+secret); }
     String address() { return "http://"+host; }
     void publish(Object state) { snapshot = JSON.toJson(state).getBytes(StandardCharsets.UTF_8); }
+    private volatile byte[] routeMap="{}".getBytes(StandardCharsets.UTF_8);
+    void routes(Object map) { routeMap = JSON.toJson(map).getBytes(StandardCharsets.UTF_8); }
     Request poll() { return inbox.poll(); }
     void discard() {
         Request r;
@@ -84,6 +86,7 @@ final class Web implements AutoCloseable {
             if (!("Bearer "+secret).equals(h.getFirst("Authorization"))) {
                 reply(ex,401,"Open het dashboard opnieuw met F8."); return;
             }
+            if (get && path.equals("/api/routes")) { send(ex,200,"application/json",routeMap);return; }
             if (get && path.equals("/api/state")) { lastView=System.nanoTime(); send(ex,200,"application/json",snapshot);return; }
             if (!ex.getRequestMethod().equals("POST") || !path.equals("/api/action")
                 || !"application/json".equalsIgnoreCase(h.getFirst("Content-Type")) || !address().equals(origin)) {

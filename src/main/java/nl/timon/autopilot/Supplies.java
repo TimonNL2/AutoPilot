@@ -54,13 +54,14 @@ final class Supplies {
         }
         return false;
     }
-    private boolean swapped;
+    private boolean swapped, anyDrop;
     private Item tool;
     private AbstractContainerMenu opened;
     private Stations.Chest destination;
     String info="";
     Supplies(Minecraft mc, Stations stations, Consumer<String> log, Job job) {
         this.mc=mc; this.stations=stations; this.log=log;
+        anyDrop=job.block().equals("all");
         if(job.block().equals("terrain")) drops.addAll(Job.TERRAIN);
         else drops.add(job.block());
         drops.addAll(List.of("cobblestone","cobbled_deepslate","dirt","flint","clay_ball","raw_copper","raw_iron",
@@ -73,7 +74,7 @@ final class Supplies {
     private boolean plain(ItemStack s) {
         if(s.isEmpty() || s.isDamageableItem() || !s.getComponentsPatch().isEmpty()) return false;
         var id=BuiltInRegistries.ITEM.getKey(s.getItem());
-        return id.getNamespace().equals("minecraft") && drops.contains(id.getPath());
+        return id.getNamespace().equals("minecraft") && (anyDrop || drops.contains(id.getPath()));
     }
     boolean isDrop(ItemStack s){return plain(s);}
     private Map<Item,Integer> totals() {
@@ -115,7 +116,7 @@ final class Supplies {
             return (Stations.dim(mc).equals(b.dim())?0:100)+(b.shulker()?0:40)
                 +(local.contains(b)?0:10)+kind;
         }));
-        returnDim=Stations.dim(mc); box=0; transferred=0; back=mc.player.blockPosition(); phase=Phase.STORAGE;
+        returnDim=Stations.dim(mc); box=0; transferred=0; back=Flight.feet(mc.player); phase=Phase.STORAGE;
         log.accept("Naar opslag • "+free()+" vrije plekken");
         return true;
     }
@@ -149,7 +150,7 @@ final class Supplies {
         int slot=menu.findSlot(inv(),from).orElseThrow(()->new IllegalStateException("Inventoryslot ontbreekt."));
         mc.gameMode.handleContainerInput(menu.containerId,slot,key,ContainerInput.SWAP,mc.player);
     }
-    private int toHotbar(int slot){
+    int toHotbar(int slot){
         if(slot<9) return slot;
         int target=inv().getSelectedSlot();
         for(int i=0;i<9;i++) if(item(i).isEmpty()){target=i;break;}
@@ -188,10 +189,14 @@ final class Supplies {
         if(best>=0) {
             inv().setSelectedSlot(toHotbar(best)); return true;
         }
+        if(repair>=0 && phase!=Phase.WORK) {
+            // Already on the way to storage or the XP farm: keep digging the route with it.
+            inv().setSelectedSlot(toHotbar(repair)); return true;
+        }
         if(repair>=0) {
             require(stations.farm!=null,"Gereedschap bijna stuk. Registreer een XP-plek of pak een reservetool.");
             toolSlot=toHotbar(repair); tool=item(toolSlot).getItem(); wear=item(toolSlot).getDamageValue();
-            returnDim=Stations.dim(mc); back=mc.player.blockPosition(); phase=Phase.REPAIR; ticks=hitDelay=0;
+            returnDim=Stations.dim(mc); back=Flight.feet(mc.player); phase=Phase.REPAIR; ticks=hitDelay=0; settle=0;
             log.accept("Naar XP-farm • "+item(toolSlot).getHoverName().getString());
             return false;
         }
@@ -263,10 +268,26 @@ final class Supplies {
         closeBox(); box++; phase=Phase.STORAGE;
         if(box>=order.size()) {storageRetry=600;phase=Phase.RETURN;log.accept("Geen passende ruimte meer. Gelost • "+transferred+" items. Rest blijft bij je.");}
     }
+    private int settle;
     private void repair(){
         var player=mc.player;
         var f=stations.farm;
         player.setYRot(f.yaw());player.setXRot(f.pitch());
+        if(f.exact() && settle<100){
+            // Take the exact saved position, to the centimetre.
+            var off=new Vec3(f.x(),f.y(),f.z()).subtract(player.position());
+            if(off.lengthSqr()>.0016){
+                settle++;
+                if(off.y>.01 || !player.onGround())player.getAbilities().flying=true;
+                var v=off.scale(.5);
+                if(v.length()>.25)v=v.normalize().scale(.25);
+                player.setDeltaMovement(v);
+                info="Op de slagplek gaan staan";
+                return;
+            }
+            settle=100;
+        }
+        if(f.exact())player.setDeltaMovement(Vec3.ZERO);
         if(ticks==0 && !swapped) {
             sword=-1;
             if(player.getOffhandItem().isEmpty()) for(int i=0;i<9;i++) {
@@ -284,7 +305,18 @@ final class Supplies {
             if(swapped) {
                 swap(toolSlot,40); swapped=false;
             }
-            phase=Phase.RETURN;ticks=0;log.accept("Gerepareerd • "+percent+"%");return;
+            log.accept("Gerepareerd • "+item(toolSlot).getHoverName().getString());
+            int next=-1;
+            for(int i=0;i<36;i++){
+                var s=item(i);
+                if(i!=toolSlot && s.isDamageableItem() && mend(s) && s.getDamageValue()*100>=s.getMaxDamage()*20){next=i;break;}
+            }
+            if(next>=0){
+                // Mend every worn Mending item while standing at the farm.
+                toolSlot=toHotbar(next);tool=item(toolSlot).getItem();wear=item(toolSlot).getDamageValue();ticks=0;
+                log.accept("Ook repareren • "+item(toolSlot).getHoverName().getString());return;
+            }
+            phase=Phase.RETURN;ticks=0;return;
         }
         require(++ticks<=20*120,"Twee minuten zonder reparatie. Controleer de XP-plek en Mending.");
         if(ticks<8 || --hitDelay>0 || player.getAttackStrengthScale(0)<.99f) return;
@@ -292,14 +324,28 @@ final class Supplies {
         require(!swapped || (main.getItem().builtInRegistryHolder().is(ItemTags.SWORDS) && !low(main)),
             "Controleer je zwaard.");
         require(main.getMaxDamage()-main.getDamageValue()>5,"Te weinig duurzaamheid om veilig te slaan. Zet een zwaard in de hotbar en maak de tweede hand vrij.");
-        if(mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof Mob mob
-                && mob.getType().getCategory()==MobCategory.MONSTER && mob.isAlive() && !mob.hasCustomName()
-                && player.hasLineOfSight(mob) && player.distanceToSqr(hit.getLocation())<=9
-                && player.isWithinAttackRange(main,mob.getBoundingBox(),0)) {
+        Mob mob=null;
+        if(mc.hitResult instanceof EntityHitResult hit && hit.getEntity() instanceof Mob m && farmTarget(m,main))mob=m;
+        if(mob==null){
+            // A crowd in a guardian or mob farm: take the monster closest to
+            // the saved view direction that is within reach.
+            var eye=player.getEyePosition();var look=player.getViewVector(1);double best=.9;
+            for(var e:mc.level.getEntitiesOfClass(Mob.class,player.getBoundingBox().inflate(4.5))){
+                if(!farmTarget(e,main))continue;
+                double dot=e.getBoundingBox().getCenter().subtract(eye).normalize().dot(look);
+                if(dot>best){best=dot;mob=e;}
+            }
+        }
+        if(mob!=null){
             mc.gameMode.attack(player,mob);
             player.swing(InteractionHand.MAIN_HAND,main.getAttackAnimation(),false);
             hitDelay=10;
         }
+    }
+    private boolean farmTarget(Mob mob,ItemStack main){
+        var player=mc.player;
+        return mob.getType().getCategory()==MobCategory.MONSTER && mob.isAlive() && !mob.hasCustomName()
+            && player.hasLineOfSight(mob) && player.isWithinAttackRange(main,mob.getBoundingBox(),0);
     }
     void atStation(){
         switch(phase) {

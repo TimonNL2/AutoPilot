@@ -4,15 +4,15 @@ package nl.timon.autopilot;
 final class Steering {
     private Steering(){}
     static double limit(int speed){
-        return switch(speed){case 1 -> .285; case 3 -> .54; default -> .42;};
+        return switch(speed){case 1 -> .50; case 3 -> 1.0; default -> .75;};
     }
     static double step(double remaining,double previous,double limit){
         if(remaining<=0)return 0;
         // Accelerate gently and brake only at a real corner or destination.
-        return Math.min(remaining,Math.min(previous+.10,Math.min(limit,Math.sqrt(.26*remaining))));
+        return Math.min(remaining,Math.min(previous+.12,Math.min(limit,Math.sqrt(.26*remaining))));
     }
     static double pace(double distance,int mode){
-        double max=switch(mode){case 1->.185; case 3->.285; default->.255;};
+        double max=switch(mode){case 1->.185; case 3->.285; default->.21;};
         return Math.max(0,Math.min(distance*.52,Math.min(max,.04+.102*distance)));
     }
     static float turn(float yaw,float goal,float max){

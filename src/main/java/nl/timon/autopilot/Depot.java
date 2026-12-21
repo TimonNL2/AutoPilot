@@ -121,7 +121,7 @@ final class Depot {
             for(var p:BlockPos.betweenClosed(Work.pos(job.a()),Work.pos(job.b()))){
                 require(mc.level.hasChunkAt(p),"Laad het hele mijngebied.");
                 String id=Work.id(mc.level.getBlockState(p)).replace("minecraft:","");
-                if(job.block().equals("terrain")?!Job.TERRAIN.contains(id):!job.block().equals(id))continue;
+                if(!Work.minable(job,stations,mc.level.getBlockState(p)))continue;
                 String key=switch(id){
                     case "stone"->"cobblestone";
                     case "deepslate"->"cobbled_deepslate";

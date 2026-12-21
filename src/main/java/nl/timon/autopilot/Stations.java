@@ -33,14 +33,22 @@ final class Stations {
         }
         return name==null?"":name;
     }
-    record Farm(String dim,Job.Pos stand,float yaw,float pitch) {}
+    record Farm(String dim,Job.Pos stand,float yaw,float pitch,double x,double y,double z) {
+        boolean exact(){return x!=0 || y!=0 || z!=0;}
+    }
     final ArrayList<Chest> chests=new ArrayList<>();
+    /** Block ids (without minecraft:) that are never mined. */
+    final ArrayList<String> blacklist=new ArrayList<>();
+    /** Regions that are never spawnproofed or dug through, such as farms. */
+    final ArrayList<Proof.Zone> zones=new ArrayList<>();
     Farm farm;
     record Portal(Job.Pos gate, Job.Pos exit) {}
     final Map<String,Portal> portals=new HashMap<>();
     boolean fly;
     int flySpeed=2,cruise=2;
     boolean reconnect=true;
+    // Remember the routes the player flies by hand and reuse them for travel.
+    boolean learn=true;
     static String dim(Minecraft c){return c.level.dimension().identifier().toString();}
     void addPortal(Minecraft c) {
         BlockPos here=c.player.blockPosition();
@@ -104,7 +112,8 @@ final class Stations {
         chests.add(b);return b;
     }
     void setFarm(Minecraft c) {
-        if(!Flight.supported(c)) throw new IllegalArgumentException("Ga op de slagplek staan.");
-        farm=new Farm(dim(c),point(c.player.blockPosition()),c.player.getYRot(),c.player.getXRot());
+        // Take the exact position and view, also while hovering or on a slab.
+        var p=c.player;
+        farm=new Farm(dim(c),point(Flight.feet(p)),p.getYRot(),p.getXRot(),p.getX(),p.getY(),p.getZ());
     }
 }
