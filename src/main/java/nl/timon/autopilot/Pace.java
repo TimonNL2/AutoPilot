@@ -13,6 +13,9 @@ final class Pace {
         wait=next;next=Math.min(MOST,next*4);
         return true;
     }
+    /** Take the next block of the line? Only when the player has walked up to
+     *  it, and with no more than a few breaks the server has yet to answer. */
+    static boolean next(double away,int unanswered){return away<=2.2 && unanswered<3;}
     /** The server confirmed a block. */
     void confirmed(){if(wait>0)wait--;}
 }

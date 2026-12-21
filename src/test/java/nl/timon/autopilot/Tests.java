@@ -27,6 +27,14 @@ public class Tests {
         for(int k=0;k<9;k++){while(p.careful())p.confirmed();p.refused();}
         int n=0;while(p.careful()){p.confirmed();n++;}
         ok(n==Pace.MOST);
+        ok(Pace.next(0,0) && Pace.next(2,2) && !Pace.next(2.5,0) && !Pace.next(1,3));
+        // Walking behind the line at an instant break: steady, about walking pace.
+        double at=0;int ticks=0,cell=0;
+        for(int next=1;next<=40;ticks++){
+            if(Pace.next(next-at,0))cell=next++;
+            at+=Steering.pace(cell-at,2);
+        }
+        ok(ticks>40*3.5 && ticks<40*7);
     }
     static void routes(){
         var r=new Routes();
@@ -143,24 +151,20 @@ public class Tests {
                 boolean adjacent=strip.index(ox,oz)==0;
                 for(int i=1;i<ordered.length;i++){
                     int a=ordered[i],b=ordered[i-1];
-                    adjacent&=Math.abs(a%w-b%w)+Math.abs(a/w-b/w)<=3;
+                    adjacent&=Math.abs(a%w-b%w)+Math.abs(a/w-b/w)==1;
                 }
                 ok(adjacent);
             }
-        // Lanes of three: both sides of a column go before the next column.
-        var lanes=Strip.near(0,0,9,7,0,0);
-        ok(lanes.index(0,1)==1 && lanes.index(0,2)==2 && lanes.index(1,2)==3 && lanes.index(1,0)==5 && lanes.index(8,3)==27);
-        ok(lanes.middle(4,1) && !lanes.middle(4,0) && !lanes.middle(4,2) && lanes.middle(4,4) && lanes.middle(4,6));
         // Mining follows the strip: the front is the next open cells in
         // serpentine order, whatever order the targets were found in.
         var strip=Strip.near(0,0,5,3,0,0);
         var cells=new java.util.ArrayList<int[]>();
         for(int z=2;z>=0;z--)for(int x=4;x>=0;x--)if(!(z==0 && x<2))cells.add(new int[]{x,z});
         var front=strip.front(cells,c->c[0],c->c[1],3);
-        ok(front.size()==3 && front.get(0)[0]==0 && front.get(0)[1]==1 && front.get(1)[1]==2 && front.get(2)[0]==1 && front.get(2)[1]==2);
-        cells.removeIf(c->c[0]==0);
+        ok(front.size()==3 && front.get(0)[0]==2 && front.get(0)[1]==0 && front.get(2)[0]==4 && front.get(2)[1]==0);
+        cells.removeIf(c->c[1]==0);
         front=strip.front(cells,c->c[0],c->c[1],2);
-        ok(front.get(0)[0]==1 && front.get(0)[1]==2 && front.get(1)[0]==1 && front.get(1)[1]==1);
+        ok(front.get(0)[0]==4 && front.get(0)[1]==1 && front.get(1)[0]==3 && front.get(1)[1]==1);
         ok(strip.front(java.util.List.<int[]>of(),c->c[0],c->c[1],3).isEmpty());
         for(int i=1;i<=3;i++){
             boolean safe=Steering.pace(0,i)==0;

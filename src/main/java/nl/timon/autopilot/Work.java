@@ -456,11 +456,8 @@ final class Work {
         previousBlock=current;
         if(mining && stations.fly && current.getY()==standY()){
             sinceBreak=0;
-            // Walk along the middle of the lane, not from side to side.
-            if(strip.middle(current.getX(),current.getZ())){
-                if(steps.size()>=4)steps.removeFirst();
-                steps.addLast(current);
-            }
+            if(steps.size()>=4)steps.removeFirst();
+            steps.addLast(current);
         }
         if(mining && done%8==0)survey.refresh(mc.level,layer,skipped);
         current=null;visited.clear();digging=false;hold=0;
@@ -580,12 +577,9 @@ final class Work {
         Vec3 delta=hit.getLocation().subtract(player.getEyePosition());
         float yaw=(float)Math.toDegrees(Math.atan2(-delta.x,delta.z));
         float pitch=(float)-Math.toDegrees(Math.atan2(delta.y,delta.horizontalDistance()));
-        float y=Steering.turn(player.getYRot(),yaw,mining?70:44),x=Steering.turn(player.getXRot(),pitch,mining?60:38);
+        float y=Steering.turn(player.getYRot(),yaw,44),x=Steering.turn(player.getXRot(),pitch,38);
         player.setYRot(y);player.setXRot(x);
-        // The hit point is computed from the eye, so a small leftover angle
-        // does not matter for breaking. Placing stays precise.
-        float tol=mining?2.5f:.6f;
-        if(Math.abs(Steering.turn(y,yaw,180)-y)>tol || Math.abs(x-pitch)>tol)return;
+        if(Math.abs(Steering.turn(y,yaw,180)-y)>.6 || Math.abs(x-pitch)>.6)return;
         if(++hold<2 && !mining)return;
         check(hold<=240,"Blok breekt niet. Controleer je tool of bouwrechten.");
         check(player.isWithinBlockInteractionRange(hit.getBlockPos(),0),"Doel buiten bereik.");
@@ -1070,6 +1064,21 @@ final class Work {
         boxStage=0;boxAt=null;
         return coverCount()>0;
     }
+    /** One neat line: break the block in front, walk into its place, then
+     *  take the next one. Without this the bot breaks everything in reach at
+     *  once and runs ahead of what the server has confirmed. */
+    private boolean inLine(){
+        if(!stations.fly || PACE.careful())return true;
+        int open=0;
+        for(var v:pending.values())if(lastAck<v[0])open++;
+        double away=0;
+        if(!steps.isEmpty() && sinceBreak<25 && flat(steps.peekLast())>.3)
+            for(var p:strip.front(targets,BlockPos::getX,BlockPos::getZ,FRONT))away=flat(p);
+        return Pace.next(away,open);
+    }
+    private double flat(BlockPos p){
+        return Vec3.atBottomCenterOf(p).subtract(mc.player.position()).horizontalDistance();
+    }
     private void followStrip(){
         if(!mining || !stations.fly || steps.isEmpty() || goals!=null || collecting || inPortal()
                 || supplies.busy() || returnPoint!=null || exit!=null || ++sinceBreak>25)return;
@@ -1097,7 +1106,7 @@ final class Work {
         return finished;
     }
     private boolean workTick() {
-        if(stations.fly){flight.speed(stations.cruise);flight.control();}
+        if(stations.fly){flight.speed(stations.cruise);flight.nearby(mining && scanned);flight.control();}
         if(job.type()==Job.Kind.WAIT) {
             info="Nog "+((total-done+19)/20)+" s"; return ++done>=total;
         }
@@ -1262,6 +1271,7 @@ final class Work {
         check(mc.player.mayBuild() && !mc.player.isSpectator(),"Je kunt hier niet bouwen.");
         check(mc.player.onGround() || mc.player.getAbilities().flying,"Ga op een stabiele plek staan.");
         if(building)selectBlock();
+        if(mining && current==null && !inLine())return false;
         if(current==null) choose();
         if(current==null) return false;
         workStart=null;

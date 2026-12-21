@@ -4,6 +4,18 @@ Het bovenste bericht is het meest recente. Lees ook [de werkwijze](AGENTS.md). D
 
 <!-- VOORTGANG -->
 
+## 2026-12-21 • 0.7.11 • Weer één net lijntje graven
+
+- Status: KLAAR, nog niet in-game getest.
+- Melding van timon: het minen in 0.7.10 is rommelig. Vóór het spawnproofen en vliegen ging het netjes in een lijn en snel. Uitgangspunt is 0.5.1, de laatste versie vóór het spawnproofen.
+- Teruggezet naar 0.5.1: `Strip` graaft weer rij voor rij (de banen van drie uit 0.7.9 zijn weg), de speler loopt door elke gegraven cel, en richten gaat weer met de oude draaisnelheid en precisie. Korte stukken binnen het graafgebied gaan weer in een rechte lijn (`Flight.nearby`).
+- Bewust niet teruggezet: het wachten op de server na ieder blok. In een video van 0.7.7, met dezelfde graaflus als 0.5.1, kostte dat ongeveer 0,6 s per blok. In 0.7.8 tot en met 0.7.10 brak de bot juist alles binnen bereik en liep hij voor de server uit.
+- Nieuw: `Work.inLine` en `Pace.next`. Hij pakt het volgende blok pas als hij er tot 2,2 blokken naartoe is gelopen, met hoogstens drie onbevestigde breuken. Zet de server toch een blok terug, dan wacht hij per blok op bevestiging, net als in 0.5.1.
+- Behouden: twee hoog onder het Nether-dak, blacklist, vloeistoffen afdekken, spawnproofen, routes, eten en repareren.
+- Test: `java Build.java`, 295 controles geslaagd. Het berekende looptempo ligt tussen 3 en 6 blokken per seconde, zonder server. JS is niet gewijzigd.
+- Volgende stap: timon laat in het spel een laag graven.
+
+
 ## 2026-12-21 • 0.7.10 • Teruggezette blokken meteen opnieuw graven
 
 - Status: KLAAR, nog niet in-game getest.

@@ -22,6 +22,9 @@ final class Flight implements Walker {
     private boolean cautious;
     private Vec3 velocity=Vec3.ZERO,previous;
     void speed(int value){cruise=value;}
+    // Digging: short moves inside the area go in a straight line.
+    private boolean nearby;
+    void nearby(boolean on){nearby=on;}
     private record Node(BlockPos p,Node prev,int cost,int h) {}
     private final Atlas atlas;
     // Spawnproofing may tunnel through natural blocks to reach a cave.
@@ -436,7 +439,7 @@ final class Flight implements Walker {
         // bot does not turn back into the same dead end.
         // Longer trips follow the route, which keeps a block of air under
         // the player where there is room instead of skimming the ground.
-        if(length<=6 && clear(here,ahead)){
+        if(length<=(nearby?16:6) && clear(here,ahead)){
             path.clear();trail.clear();
             return ahead;
         }
